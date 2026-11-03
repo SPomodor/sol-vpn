@@ -34,8 +34,9 @@ public sealed partial class MainWindow
         if (!Model.CanConfigure) return;
         var name = new TextBox { Header = "Название", Text = existing?.Name ?? "", PlaceholderText = "Название из подписки", MaxLength = 80 };
         var url = new TextBox { Header = "HTTPS-ссылка подписки", Text = existing?.Url ?? "", TextWrapping = TextWrapping.NoWrap, AcceptsReturn = false };
-        var error = Text("", "Caption");error.Visibility = Visibility.Collapsed;
-        void ShowError(string message) { error.Text = message;error.Visibility = Visibility.Visible; }
+        var error = Text("", "InlineError");error.Visibility = Visibility.Collapsed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
+        void ShowError(string message) { error.Style = Style("InlineError");error.Text = message;error.Visibility = Visibility.Visible; }
         var fields = Stack(name, url, error);fields.Width = Math.Clamp(_root.XamlRoot.Size.Width - 96, 240, 420);
         var dialog = Dialog(existing == null ? "Добавить подписку" : "Изменить подписку", fields, "Загрузить и сохранить");
         dialog.IsPrimaryButtonEnabled = !_preview;
@@ -47,7 +48,7 @@ public sealed partial class MainWindow
             var deferral = e.GetDeferral();dialog.IsPrimaryButtonEnabled = false;dialog.IsSecondaryButtonEnabled = false;dialog.CloseButtonText = "";name.IsEnabled = url.IsEnabled = false;
             try
             {
-                ShowError("Загружаем подписку…");
+                error.Style = Style("Caption");error.Text = "Загружаем подписку…";error.Visibility = Visibility.Visible;
                 if (existing == null) await Model.ImportAsync(url.Text, name.Text);else await Model.UpdateSubscriptionAsync(existing, url.Text, name.Text);
                 // The model owns sanitization and preserves existing data on failure.
                 var saved = Model.Subscriptions.FirstOrDefault(s => s.Url == url.Text && (existing == null || s.Id == existing.Id));
@@ -199,6 +200,8 @@ public sealed partial class MainWindow
         }
         var type = new ComboBox { ItemsSource = new[] { "GEOSITE", "GEOIP" }, SelectedIndex = 0 };
         var query = new TextBox { PlaceholderText = "Поиск по имени набора" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Тип географической базы");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(query, "Поиск по имени набора");
         var tags = new System.Collections.ObjectModel.ObservableCollection<string>();
         var status = Text("", "Caption");
         async Task ShowTagAsync(string tag)

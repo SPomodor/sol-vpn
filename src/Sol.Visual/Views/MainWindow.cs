@@ -37,7 +37,7 @@ public sealed partial class MainWindow : Window
         _navigation.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
         _navigation.IsSettingsVisible = false;
         _navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.Auto;
-        _navigation.OpenPaneLength = 220;
+        _navigation.OpenPaneLength = 232;
         _navigation.CompactModeThresholdWidth = 640;
         _navigation.ExpandedModeThresholdWidth = 960;
         _navigation.PaneHeader = new TextBlock { Text = "SOL", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new(16, 8, 0, 16) };
@@ -149,10 +149,15 @@ public sealed partial class MainWindow : Window
     private static void ApplyTitleBarTheme(Window window, ElementTheme theme)
         => window.AppWindow.TitleBar.PreferredTheme = theme == ElementTheme.Dark
             ? Microsoft.UI.Windowing.TitleBarTheme.Dark : Microsoft.UI.Windowing.TitleBarTheme.Light;
-    private static TextBlock Text(string text, string? style = null) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Style = style == null ? null : Style(style) };
+    private static TextBlock Text(string text, string? style = null)
+    {
+        var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Style = style == null ? null : Style(style) };
+        if (style is "PageTitle" or "SectionTitle") Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(block, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+        return block;
+    }
     private static StackPanel Stack(params UIElement[] children)
     {
-        var stack = new StackPanel { Spacing = 8 };
+        var stack = new StackPanel { Spacing = 12 };
         foreach (var child in children) stack.Children.Add(child);return stack;
     }
     private static WrapPanel Actions(params UIElement[] children)
@@ -161,13 +166,13 @@ public sealed partial class MainWindow : Window
     }
     private static Button Button(string label, Action action, bool accent = false)
     {
-        var button = new Button { Content = label, MinHeight = 32 };
+        var button = new Button { Content = label, MinHeight = 36 };
         if (accent) button.Style = Style("AccentButtonStyle");
         button.Click += (_, _) => action();return button;
     }
     private Button Command(string label, Sol.Visual.Demo.Command command, object? parameter = null, bool accent = false)
     {
-        var button = new Button { Content = label, Command = _preview ? null : command, CommandParameter = parameter };
+        var button = new Button { Content = label, MinHeight = 36, Command = _preview ? null : command, CommandParameter = parameter };
         if (_preview) button.IsEnabled = false;
         if (accent) button.Style = Style("AccentButtonStyle");
         return button;
@@ -185,26 +190,32 @@ public sealed partial class MainWindow : Window
         {
             var narrow = e.NewSize.Width < 510;
             grid.RowSpacing = narrow ? 8 : 0;
-            Grid.SetColumn(action, narrow ? 0 : 1);Grid.SetRow(action, narrow ? 1 : 0);
+            Grid.SetColumn(action, narrow ? 0 : 1);Grid.SetRow(action, narrow ? 1 : 0);Grid.SetColumnSpan(action, narrow ? 2 : 1);
             Grid.SetColumnSpan(body, narrow ? 2 : 1);
         };
         return grid;
     }
     private static StackPanel Label(string title, string detail)
     {
-        var label = Stack(Text(title), Text(detail, "Caption"));label.Spacing = 3;return label;
+        var label = Stack(Text(title, "FieldTitle"), Text(detail, "Caption"));label.Spacing = 4;return label;
     }
     private FrameworkElement Page(string title, string detail, params UIElement[] children)
     {
-        var body = new StackPanel { Spacing = 12, MaxWidth = 1040, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new(32, 28, 32, 24) };
+        var body = new StackPanel { Spacing = (double)Application.Current.Resources["SolPageGap"], MaxWidth = (double)Application.Current.Resources["SolContentWidth"], HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new(32, 28, 32, 24) };
         var headingText = Text(title, "PageTitle");headingText.Name = "PageHeadingText";headingText.VerticalAlignment = VerticalAlignment.Center;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(headingText, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
         var heading = new Border { Child = headingText };
         var head = Stack(heading);if (!string.IsNullOrWhiteSpace(detail)) head.Children.Add(Text(detail, "Caption"));
-        head.Spacing = 6;head.Margin = new(0, 0, 0, 8);body.Children.Add(head);
+        head.Spacing = 8;head.Margin = new(0, 0, 0, 8);body.Children.Add(head);
         foreach (var child in children) body.Children.Add(child);
         var feedback = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational };
-        Watch(() => feedback.Message = _preview ? "Просмотр интерфейса · сетевые команды отключены" : Model.Message);
-        body.Children.Add(feedback);
+        Watch(() => {
+            feedback.Message = Model.Message;
+            feedback.IsOpen = !string.IsNullOrWhiteSpace(Model.Message) && Model.Message != "Визуальный проект · демонстрационные данные" && !(Model.VpnHasError && _currentPage == "home");
+        });
+        var demoNote = Text("Демонстрационный режим · изменения действуют до перезапуска", "Caption");
+        demoNote.Margin = new(0, 8, 0, 0);body.Children.Add(feedback);
+        body.Children.Add(demoNote);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         void LayoutHeader()
         {
@@ -240,11 +251,22 @@ public sealed partial class MainWindow : Window
         => new() { Child = content, Tag = "SolListRow", Style = Style(selected ? "SelectedListRow" : favorite ? "FavoriteListRow" : "ListRow") };
     private TextBlock Live(Func<string> text, string? style = null)
     {
-        var block = Text("", style);Watch(() => block.Text = text());return block;
+        var block = Text("", style);Watch(() => { block.Text = text();block.Visibility = string.IsNullOrWhiteSpace(block.Text) ? Visibility.Collapsed : Visibility.Visible; });return block;
+    }
+    private TextBlock LiveCollection(System.Collections.Specialized.INotifyCollectionChanged source, Func<string> text, string? style = null)
+    {
+        var block = Live(text, style);
+        System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) =>
+        {
+            block.Text = text();block.Visibility = string.IsNullOrWhiteSpace(block.Text) ? Visibility.Collapsed : Visibility.Visible;
+        };
+        source.CollectionChanged += changed;_pageCleanup.Add(() => source.CollectionChanged -= changed);
+        return block;
     }
     private TextBox Input(string placeholder, Func<string> read, Action<string> write)
     {
         var box = new TextBox { PlaceholderText = placeholder, Text = read(), HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, placeholder);
         box.TextChanged += (_, _) => write(box.Text);return box;
     }
     private CheckBox Check(string label, Func<bool> read, Action<bool> write)
@@ -278,7 +300,8 @@ public sealed partial class MainWindow : Window
     }
     private static Pivot Tabs(string[] names, string selected, Action<string> change)
     {
-        var pivot = new Pivot { Margin = new(-12, -8, 0, 0) };
+        var pivot = new Pivot { Margin = new(-12, -4, 0, 0) };
+        pivot.Resources["PivotHeaderItemFontSize"] = 16d;
         foreach (var name in names) pivot.Items.Add(new PivotItem { Header = name });
         pivot.SelectedIndex = Math.Max(0, Array.IndexOf(names, selected));
         pivot.SelectionChanged += (_, _) => { if (pivot.SelectedItem is PivotItem { Header: string title } && title != selected) change(title); };

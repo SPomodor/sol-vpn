@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             Grid.SetRow(github, narrow ? 3 : 1);row.RowSpacing = narrow ? 4 : 2;
         }
         row.SizeChanged += (_, args) => Arrange(args.NewSize.Width);Arrange(600);
-        var card = Panel(Stack(row, feedback));card.Name = "CatalogSource_" + source;card.Padding = new(12, 8, 12, 8);
-        ((StackPanel)card.Child).Spacing = 6;return card;
+        var card = Panel(Stack(row, feedback));card.Name = "CatalogSource_" + source;
+        ((StackPanel)card.Child).Spacing = 8;return card;
     }
 }

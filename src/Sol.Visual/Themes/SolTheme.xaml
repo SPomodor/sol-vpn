@@ -5,9 +5,18 @@
     <ResourceDictionary x:Key="HighContrast"><SolidColorBrush x:Key="SolFavoriteFill" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="SolSelectedFill" Color="{ThemeResource SystemColorWindowColor}"/></ResourceDictionary>
    </ResourceDictionary.ThemeDictionaries>
    <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" /></ResourceDictionary.MergedDictionaries>
-   <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}"><Setter Property="FontSize" Value="28" /></Style>
-   <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}"><Setter Property="FontSize" Value="20" /></Style>
-   <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+   <!-- Shared geometry. Keep native control templates for keyboard, contrast and interaction states. -->
+   <Thickness x:Key="SolPanelPadding">20,16</Thickness>
+   <Thickness x:Key="SolRowPadding">12,12</Thickness>
+   <CornerRadius x:Key="SolPanelRadius">12</CornerRadius>
+   <x:Double x:Key="SolPageGap">16</x:Double>
+   <x:Double x:Key="SolContentWidth">1000</x:Double>
+   <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}"><Setter Property="FontSize" Value="30" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+   <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}"><Setter Property="FontSize" Value="18" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,8,0,0" /></Style>
+   <Style x:Key="StatusTitle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}"><Setter Property="FontSize" Value="24" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+   <Style x:Key="FieldTitle" TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+   <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="FontSize" Value="13" /><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+   <Style x:Key="InlineError" TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" /></Style>
    <Style x:Key="PingSelectionIcon" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
    <Style x:Key="PingTimeoutValue" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
    <Style x:Key="NeutralIcon" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" /></Style>
@@ -17,7 +26,7 @@
    <Style x:Key="Divider" TargetType="Border"><Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" /><Setter Property="Height" Value="1" /></Style>
    <Style x:Key="PageSurface" TargetType="ContentControl"><Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" /></Style>
    <Style x:Key="EditorWindowSurface" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" /></Style>
-   <Style x:Key="ListRow" TargetType="Border"><Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="Padding" Value="12,8" /></Style>
+   <Style x:Key="ListRow" TargetType="Border"><Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="Padding" Value="{StaticResource SolRowPadding}" /></Style>
    <Style x:Key="FavoriteListRow" TargetType="Border" BasedOn="{StaticResource ListRow}"><Setter Property="Background" Value="{ThemeResource SolFavoriteFill}"/></Style>
    <Style x:Key="SelectedListRow" TargetType="Border" BasedOn="{StaticResource ListRow}"><Setter Property="Background" Value="{ThemeResource SolSelectedFill}"/><Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="BorderThickness" Value="3,1,1,1"/><Setter Property="Padding" Value="9,7,11,8"/><Setter Property="CornerRadius" Value="6"/></Style>
    <Style x:Key="RuleBadge" TargetType="Border"><Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="CornerRadius" Value="12"/></Style>
@@ -25,6 +34,7 @@
    <Style x:Key="Panel" TargetType="Border">
     <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-    <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="8" /><Setter Property="Padding" Value="14,10" />
+    <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource SolPanelRadius}" /><Setter Property="Padding" Value="{StaticResource SolPanelPadding}" />
    </Style>
+   <Style x:Key="ConnectionPanel" TargetType="Border" BasedOn="{StaticResource Panel}"><Setter Property="Padding" Value="24" /></Style>
   </ResourceDictionary>

@@ -10,11 +10,13 @@ public sealed partial class MainWindow
 {
     private Button FavoriteStar(bool favorite, Command command, object parameter)
     {
-        var button = Command(favorite ? "★" : "☆", command, parameter);button.FontSize = 26;button.MinWidth = 44;button.MinHeight = 40;
-        button.Padding = new(4, 0, 4, 0);button.BorderThickness = new(0);button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);button.Tag = "FavoriteButton";
-        foreach (var key in new[] { "ButtonBackground", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBackgroundDisabled" })
-            button.Resources[key] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, favorite ? "Убрать из избранного" : "Добавить в избранное");
+        var button = Command("", command, parameter);
+        button.Content = new FontIcon { Glyph = favorite ? "\uE735" : "\uE734", FontSize = 18 };
+        button.Style = Style("SubtleButtonStyle");button.MinWidth = 40;button.MinHeight = 40;
+        button.Padding = new(8);button.Tag = "FavoriteButton";
+        var hint = favorite ? "Убрать из избранного" : "Добавить в избранное";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, hint);
+        ToolTipService.SetToolTip(button, hint);
         return button;
     }
     private static Grid SelectionRow(FrameworkElement body, FrameworkElement actions)
@@ -36,12 +38,13 @@ public sealed partial class MainWindow
         var shield = new FontIcon { Glyph = "\uE83D", FontSize = 30 };
         var shieldSurface = new Border { Child = shield, Width = 54, Height = 54, Style = Style("ShieldSurface") };
         Watch(() => shield.Style = Style(Model.Connected ? "SuccessIcon" : Model.VpnHasError ? "ErrorIcon" : "NeutralIcon"));
-        var state = Live(() => Model.Profiles.Count == 0 ? "Добавьте первый сервер" : Model.VpnStateTitle, "SectionTitle");
+        var state = Live(() => Model.Profiles.Count == 0 ? "Добавьте первый сервер" : Model.VpnStateTitle, "StatusTitle");
         var ring = new ProgressRing { Width = 20, Height = 20 };
         shieldSurface.Child = null;
         var shieldContent = new Grid();shieldContent.Children.Add(shield);shieldContent.Children.Add(ring);shieldSurface.Child = shieldContent;
         Watch(() => { ring.IsActive = Model.VpnTransition;ring.Visibility = Model.VpnTransition ? Visibility.Visible : Visibility.Collapsed;shield.Visibility = Model.VpnTransition ? Visibility.Collapsed : Visibility.Visible; });
-        var title = Stack(state);
+        var title = Stack(Text("СОЕДИНЕНИЕ VPN", "Caption"), state);
+        title.Spacing = 4;
         title.HorizontalAlignment = HorizontalAlignment.Left;
         title.VerticalAlignment = VerticalAlignment.Center;
         state.TextAlignment = TextAlignment.Left;
@@ -60,24 +63,27 @@ public sealed partial class MainWindow
         {
             var narrow = e.NewSize.Width < 520;
             Grid.SetColumn(power, narrow ? 0 : 2);Grid.SetColumnSpan(power, narrow ? 3 : 1);Grid.SetRow(power, narrow ? 1 : 0);
-            power.HorizontalAlignment = narrow ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            power.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
         };
         var status = Panel(Stack(
             statusHeader,
             new Border { Style = Style("Divider") },
             Row(Stack(Live(() => Model.SelectedName), Live(() => Model.Selected == null ? "Сервер не выбран" : SubscriptionSummary(Model.Selected.SubscriptionId), "Caption")), Button("Выбрать сервер  ›", () => Model.Page = "servers"))));
+        status.Style = Style("ConnectionPanel");
         var capture = new ComboBox { ItemsSource = new[] { "Системный прокси", "TUN" }, SelectedIndex = Model.IsTun ? 1 : 0, MinWidth = 170 };
         capture.SelectionChanged += (_, _) => { if (Model.CaptureCommand.CanExecute(null)) Model.CaptureCommand.Execute(capture.SelectedIndex == 1 ? "tun" : "proxy"); };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(capture, "Способ подключения VPN");
         var routing = new ComboBox { ItemsSource = new[] { "По правилам", "Глобально" }, SelectedIndex = Model.IsGlobal ? 1 : 0, MinWidth = 170 };
         routing.SelectionChanged += (_, _) => { if (Model.RoutingCommand.CanExecute(null)) Model.RoutingCommand.Execute(routing.SelectedIndex == 1 ? "global" : "rules"); };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(routing, "Маршрутизация VPN");
         Watch(() => { capture.IsEnabled = routing.IsEnabled = Model.CanConfigure && !_preview; });
         var failure = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, ActionButton = Button("Диагностика", () => Model.Page = "diagnostics") };
         Watch(() => { failure.IsOpen = Model.VpnHasError;failure.Message = Model.Message; });
-        return Page("Подключение", "VPN и дополнительные инструменты в одном месте", status, failure,
-            Text("Маршрут VPN", "SectionTitle"), Panel(Stack(Row(Label("Подключение", "Системный прокси или виртуальный интерфейс TUN"), capture), Row(Label("Трафик", "Область маршрутизации выбранного VPN"), routing))),
+        return Page("Подключение", "Управляйте VPN, маршрутизацией и независимыми инструментами", status, failure,
+            Text("Маршрутизация", "SectionTitle"), Panel(Stack(Row(Label("Подключение", "Системный прокси или виртуальный интерфейс TUN"), capture), Row(Label("Трафик", "Область маршрутизации выбранного VPN"), routing))),
             Text("Независимые инструменты", "SectionTitle"),
-            Panel(Stack(Row(Stack(Text("Обход DPI"), Live(() => Model.ZapretDescription, "Caption")), Toggle("Обход DPI", () => Model.ZapretEnabled, Model.ZapretCommand)),
-                Row(Stack(Text("Telegram-прокси"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand)))),
+            Panel(Stack(Row(Stack(Text("Обход DPI", "FieldTitle"), Live(() => Model.ZapretDescription, "Caption")), Toggle("Обход DPI", () => Model.ZapretEnabled, Model.ZapretCommand)),
+                Row(Stack(Text("Telegram-прокси", "FieldTitle"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand)))),
             Text("VPN, обход DPI и Telegram включаются независимо. Смешанное правило не запускает выключенный zapret2.", "Caption"));
     }
     private FrameworkElement Servers()
@@ -121,7 +127,7 @@ public sealed partial class MainWindow
         WatchSelection(servers, Model.ServersView, SyncServerSelection);
         var pingAll = Button("Проверить пинг", async () => { if (!_preview) await Model.CheckServerPingsAsync(); });
         Watch(() => { pingAll.Content = Model.IsPingingServers ? "Остановить проверку" : "Проверить пинг";pingAll.IsEnabled = !_preview && Model.Profiles.Count > 0; });
-        var empty = Live(() => Model.Profiles.Count == 0 ? "Добавьте первую подписку, чтобы увидеть серверы." : !Model.ServersView.Cast<object>().Any() ? "Ничего не найдено. Измените запрос или фильтр." : Model.ServerCount, "Caption");
+        var empty = LiveCollection(Model.ServersView, () => Model.Profiles.Count == 0 ? "Добавьте первую подписку, чтобы увидеть серверы." : !Model.ServersView.Cast<object>().Any() ? "Ничего не найдено. Измените запрос или фильтр." : $"Показано: {Model.ServersView.Count} из {Model.Profiles.Count}", "Caption");
         return Page("Серверы", "Нажмите на строку, чтобы выбрать сервер", tabs, search,
             Actions(Check("Избранное", () => Model.FavoritesOnly, _ => Model.FavoriteFilterCommand.Execute(null)), pingAll, Button("Добавить подписку", () => _ = SubscriptionDialogAsync())),
             servers, empty, Live(() => Model.ServerPingDescription, "Caption"));
@@ -140,6 +146,7 @@ public sealed partial class MainWindow
         rules.Name = "RulesList";
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
+            LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? $"Правил: {Model.RulesView.Cast<object>().Count()}" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"),
             Live(() => Model.AutoPreferVpn ? "AUTO. Приоритет VPN; если он выключен — zapret." : "AUTO. Приоритет zapret; если он выключен — VPN.", "Caption"));
     }
     private FrameworkElement Dpi()
@@ -150,6 +157,7 @@ public sealed partial class MainWindow
         if (_dpiTab == "Подбор")
         {
             var scope = new ComboBox { ItemsSource = new[] { "YouTube + Discord", "YouTube", "Discord" }, SelectedIndex = Model.ScopeBoth ? 0 : Model.ScopeYouTube ? 1 : 2 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(scope, "Сервисы для подбора стратегии");
             scope.SelectionChanged += (_, _) => { if (scope.SelectedIndex == 0) Model.ScopeBoth = true;else if (scope.SelectedIndex == 1) Model.ScopeYouTube = true;else Model.ScopeDiscord = true; };
             Watch(() => scope.IsEnabled = !Model.IsAutoRunning);
             var scopeRow = SelectionRow(Text("Сервисы для проверки"), scope);scopeRow.MinHeight = 32;
@@ -199,7 +207,8 @@ public sealed partial class MainWindow
             Input("Поиск стратегий", () => Model.ZapretSearch, v => Model.ZapretSearch = v),
             Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), Command("Проверить", Model.ZapretProbeCommand),
                 Button("Очистить список", async () => { if (await ConfirmAsync("Очистить список стратегий?", "Сохранённые варианты можно восстановить.")) Model.ClearZapretCatalogCommand.Execute(null); }), Command("Восстановить", Model.RestoreZapretCatalogCommand)),
-            Live(() => Model.ZapretVisibleCount + " · " + Model.ZapretSettingsStatus, "Caption"), list,
+            LiveCollection(Model.ZapretPresetsView, () => $"Показано: {Model.ZapretPresetsView.Count} из {Model.Presets.Count} · {Model.ZapretSettingsStatus}", "Caption"), list,
+            LiveCollection(Model.ZapretPresetsView, () => Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
             new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) },
             Live(() => Model.ZapretProbeResult, "Caption"), Text("QUIC и голос Discord доступны во вкладке «Источники и настройки».", "Caption"));
     }
@@ -213,11 +222,16 @@ public sealed partial class MainWindow
     private FrameworkElement Telegram()
     {
         var secret = new TextBox { Header = "Секрет подключения", Text = "••••••••••••••••", IsReadOnly = true };
-        var reveal = Button("Показать секрет", () => secret.Text = secret.Text.StartsWith('•') ? Model.TelegramProxySecret : "••••••••••••••••");
+        Button? reveal = null;
+        reveal = Button("Показать секрет", () => {
+            var show = secret.Text.StartsWith('•');
+            secret.Text = show ? Model.TelegramProxySecret : "••••••••••••••••";
+            reveal!.Content = show ? "Скрыть секрет" : "Показать секрет";
+        });
         return Page("Telegram", "Локальный MTProto → WebSocket-прокси",
             Panel(Row(Stack(Text("Telegram-прокси", "SectionTitle"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand))),
             Panel(Stack(Live(() => "Адрес: " + Model.TelegramProxyEndpoint),
-                Row(Input("Порт от 1 до 65535", () => Model.TelegramPortInput, v => Model.TelegramPortInput = v), Command("Применить порт", Model.ApplyTelegramPortCommand)), Row(secret, reveal),
+                Row(TelegramPortInput(), Command("Применить порт", Model.ApplyTelegramPortCommand)), Row(secret, reveal),
                 Actions(Command("Открыть в Telegram", Model.OpenTelegramCommand, accent: true), Command("Копировать ссылку", Model.CopyTelegramCommand)))),
             Panel(Stack(Text("Проверка соединения", "SectionTitle"), Row(Stack(Text("Переписка"), Live(() => Model.TelegramChatResult, "Caption")), Command("Проверить переписку", Model.CheckTelegramChatCommand)),
                 Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)))),
@@ -232,10 +246,11 @@ public sealed partial class MainWindow
         System.Collections.Specialized.NotifyCollectionChangedEventHandler handler = (_, _) => pending = true;Model.Events.CollectionChanged += handler;
         timer.Start();log.Refresh(Model.Events, query, component);
         _pageCleanup.Add(() => { active = false;timer.Stop();Model.Events.CollectionChanged -= handler; });
-        var search = new TextBox { PlaceholderText = "Поиск в журнале" };search.TextChanged += (_, _) => { query = search.Text;pending = true; };
+        var search = new TextBox { PlaceholderText = "Поиск в журнале" };Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, "Поиск в журнале");search.TextChanged += (_, _) => { query = search.Text;pending = true; };
         var components = new ComboBox { ItemsSource = new[] { "Все", "Xray", "zapret", "Telegram" }, SelectedIndex = 0 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(components, "Компонент журнала");
         components.SelectionChanged += (_, _) => { component = components.SelectedItem as string ?? "Все";pending = true; };
-        var list = List(log, o => { var text = Text((string)o, "Caption");text.FontFamily = new("Consolas");text.IsTextSelectionEnabled = true;text.MaxLines = 6;text.TextTrimming = TextTrimming.CharacterEllipsis;return text; }, 420);
+        var list = List(log, o => { var text = Text((string)o);text.FontSize = 13;text.FontFamily = new("Consolas");text.IsTextSelectionEnabled = true;text.MaxLines = 6;text.TextTrimming = TextTrimming.CharacterEllipsis;return text; }, 420);
         list.Name = "DiagnosticLogList";list.Height = 420;
         return Page("Диагностика", "Проверка соединения, сообщения компонентов и восстановление сети",
             Panel(Stack(Live(() => Model.Status, "SectionTitle"), Live(() => Model.Health, "Caption"), Actions(Command("Проверить HTTPS", Model.CheckCommand), Command("Сообщения компонентов", Model.ComponentDiagnosticsCommand)),
@@ -243,20 +258,30 @@ public sealed partial class MainWindow
             Text("Журнал событий", "SectionTitle"), Row(search, components),
             list);
     }
+    private TextBox TelegramPortInput()
+    {
+        var port = Input("Например, 1443", () => Model.TelegramPortInput, value => Model.TelegramPortInput = value);
+        port.Header = "Порт · от 1 до 65535";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(port, "Порт Telegram-прокси от 1 до 65535");
+        return port;
+    }
     private FrameworkElement Settings()
     {
         var theme = new ComboBox { ItemsSource = new[] { "Как в Windows", "Светлая", "Тёмная" }, SelectedIndex = (int)_root.RequestedTheme, MinWidth = 180 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme, "Тема приложения");
         theme.SelectionChanged += (_, _) => { _root.RequestedTheme = (ElementTheme)theme.SelectedIndex;SaveTheme(_root.RequestedTheme); };
-        return Page("Настройки", "Внешний вид, данные и работа приложения",
+        return Page("Настройки", "Внешний вид и поведение SOL",
+            Text("Внешний вид", "SectionTitle"),
             Panel(Row(Label("Тема приложения", "Системная тема учитывает настройки Windows"), theme)),
+            Text("Подключение и правила", "SectionTitle"),
             Panel(Stack(Check("Менять сервер и правила при включённом VPN", () => Model.AllowLiveConfiguration, value => Model.AllowLiveConfiguration = value),
-                Text("Включено по умолчанию: изменения автоматически применяются переподключением VPN. Выключите для прежнего режима — изменения будут доступны только при отключённом VPN.", "Caption"))),
-            ServerPingSettingsPanel(),
-            ProxyBehaviorSettings(), AutoBehaviorSettings(), SubscriptionBehaviorSettings(),
-            Panel(Stack(Row(Label("Данные на устройстве", "Подписки, правила, наборы, избранное и результаты проверок сохраняются автоматически."), Command("Открыть папку", Model.OpenDataCommand)),
-                Text("Ссылки подписок, исходные ответы и секрет Telegram защищены средствами Windows для текущего пользователя.", "Caption"))),
-            Panel(Stack(Text("Работа в трее"), Text("Закрытие окна скрывает SOL в системный трей. Для остановки компонентов и восстановления сети выберите «Выход и восстановление сети».", "Caption"),
-                Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · WinUI 3 · Xray · zapret2", "Caption"));
+                Text("Изменения применяются переподключением VPN. Если выключить, менять конфигурацию можно только после отключения.", "Caption"))),
+            ServerPingSettingsPanel(), ProxyBehaviorSettings(), AutoBehaviorSettings(),
+            Text("Подписки", "SectionTitle"), SubscriptionBehaviorSettings(),
+            Text("Приложение", "SectionTitle"),
+            Panel(Row(Label("Демонстрационные данные", "Подписки, правила и настройки этого макета хранятся в памяти до перезапуска."), Command("Открыть папку", Model.OpenDataCommand))),
+            Panel(Stack(Text("Работа в трее", "FieldTitle"), Text("Значок SOL в системном трее открывает окно и меню выхода. В этом проекте сетевые компоненты не запускаются.", "Caption"),
+                Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · Визуальный проект · WinUI 3", "Caption"));
     }
     private static ElementTheme LoadTheme() => ElementTheme.Dark;
     private void SaveTheme(ElementTheme theme) { }

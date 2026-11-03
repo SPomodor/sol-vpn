@@ -77,7 +77,9 @@ public sealed partial class MainWindow
         var edit = Button("Изменить", () => _ = RuleDialogAsync(Model.GetEditableRule(rule.Id)));
         var delete = new MenuFlyoutItem { Text = "Удалить" };
         delete.Click += async (_, _) => { if (await ConfirmAsync("Удалить правило?", rule.Name + ": правило больше не будет применяться.") && rule.Delete.CanExecute(null)) rule.Delete.Execute(null); };
-        var menu = new MenuFlyout();menu.Items.Add(delete);var more = new Button { Content = "···", Flyout = menu };
+        var menu = new MenuFlyout();menu.Items.Add(delete);var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 16 }, Flyout = menu, MinWidth = 36, MinHeight = 36 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, "Действия с правилом " + rule.Name);
+        ToolTipService.SetToolTip(more, "Действия с правилом");
         // Capture the pointer locally, without handing a rule to the Windows shell.
         var gripText = Text("⠿", "Caption");gripText.FontSize = 20;
         var grip = new ContentControl { Content = gripText, Width = 24, MinHeight = 36, IsTabStop = true, UseSystemFocusVisuals = true, VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };

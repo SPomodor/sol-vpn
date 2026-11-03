@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     {
         var warning = Check("Предупреждать о другом прокси или PAC", () => Model.WarnProxyConflict, value => Model.WarnProxyConflict = value);
         ToolTipService.SetToolTip(warning, "Если предупреждение выключено, SOL временно заменит системный прокси или PAC без запроса. Прежние настройки сохраняются и восстанавливаются при отключении.");
-        return Panel(Stack(Text("Прокси и PAC", "SectionTitle"), warning));
+        return Panel(Stack(Text("Прокси и PAC", "FieldTitle"), warning));
     }
     private FrameworkElement AutoBehaviorSettings()
     {
@@ -25,7 +25,8 @@ public sealed partial class MainWindow
         modes.SelectionChanged += (_, _) => { if (!_preview) Model.AutoPreferVpn = modes.SelectedIndex == 0; };
         Watch(() => modes.IsEnabled = !_preview && Model.CanEditRules);
         ToolTipService.SetToolTip(modes, "AUTO в режиме правил. Если работает один компонент, используется он. Если оба — выбранный приоритет. Оба выключены — напрямую.\nzapret поддерживает доменные условия; IP, процессы и сложные условия остаются в VPN, пока он включён.");
-        return Panel(SelectionRow(Text("Правила AUTO"), modes));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(modes, "Приоритет правил AUTO");
+        return Panel(Row(Label("Правила AUTO", "Приоритет, когда включены VPN и обход DPI"), modes));
     }
     private FrameworkElement SubscriptionBehaviorSettings()
     {

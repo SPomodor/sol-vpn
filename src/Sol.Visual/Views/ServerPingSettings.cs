@@ -34,6 +34,7 @@ public sealed partial class MainWindow
             var check = new FontIcon { Glyph = "\uE73E", FontSize = 16, Width = 24, Style = Style("PingSelectionIcon"), Visibility = value == mode ? Visibility.Visible : Visibility.Collapsed };
             checks.Add(value, check);
             var row = Button("", () => { mode = value;foreach (var entry in checks) entry.Value.Visibility = entry.Key == mode ? Visibility.Visible : Visibility.Collapsed; });
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, title + ". " + description);
             row.Tag = "PingMode:" + value;row.Content = SelectionRow(Label(title, description), check);
             row.HorizontalContentAlignment = HorizontalAlignment.Stretch;row.HorizontalAlignment = HorizontalAlignment.Stretch;
             row.BorderThickness = new(0);row.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -42,6 +43,7 @@ public sealed partial class MainWindow
         }
         var modeCard = new Border { Style = Style("Panel"), Padding = new(0), Child = modeRows };
         var url = new TextBox { Name = "PingProbeUrl", Text = Model.PingUrl, PlaceholderText = "https://example.org/", MaxLength = 2048, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = false };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(url, "URL для проверки через Xray");
         var presetButtons = new List<Button>();var labels = new[] { "Google", "Cloudflare", "Apple" };
         void RefreshPresets()
         {
@@ -74,7 +76,8 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(plus, "Увеличить таймаут на полсекунды");
         var stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };stepper.Children.Add(time);stepper.Children.Add(minus);stepper.Children.Add(plus);RefreshTimeout();
         var urlCard = Panel(Stack(url, Actions(presetButtons.ToArray()), SelectionRow(Text("Таймаут"), stepper)));
-        var error = Text("", "Caption");error.Visibility = Visibility.Collapsed;
+        var error = Text("", "InlineError");error.Visibility = Visibility.Collapsed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         var body = Stack(Text("Протокол", "Caption"), modeCard, Text("URL-тест", "Caption"), urlCard,
             Text("URL используется для проверки через Xray.", "Caption"), error);
         body.Name = "PingSettingsBody";body.Spacing = 8;body.Width = Math.Clamp(_root.XamlRoot.Size.Width - 80, 240, 440);
