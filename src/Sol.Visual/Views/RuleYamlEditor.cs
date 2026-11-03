@@ -1,0 +1,167 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Sol.Visual.Demo;
+using Windows.Graphics;
+
+
+
+namespace Sol.Visual;
+
+public sealed partial class MainWindow
+{
+    private RuleYamlEditorWindow? _rulesYamlWindow;
+    private static string NormalizeYamlText(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+    private void ShowRulesYamlEditor()
+    {
+        if (_rulesYamlWindow == null)
+        {
+            var window = new RuleYamlEditorWindow(this);_rulesYamlWindow = window;
+            window.Closed += (_, _) => { if (ReferenceEquals(_rulesYamlWindow, window)) _rulesYamlWindow = null; };
+        }
+        _rulesYamlWindow.RefreshIfClean();_rulesYamlWindow.Activate();_rulesYamlWindow.AppWindow.Show();
+    }
+    private sealed class RuleYamlEditorWindow : Window
+    {
+        private readonly MainWindow _owner;
+        private DemoViewModel Model => _owner.Model;
+        public Grid Root { get; } = new() { Padding = new(24), RowSpacing = 12 };
+        public TextBox Editor { get; }
+        private readonly InfoBar _status = new() { Name = "RulesYamlStatus", IsOpen = false, IsClosable = false };
+        private readonly TextBlock _dirty = Text("", "Caption");
+        private readonly Button _save;
+        private readonly Border _surface;
+        public Border Surface => _surface;
+        private string _baseline;
+        private bool _closed, _syncQueued, _allowClose, _closingPrompt;
+        public RuleYamlEditorWindow(MainWindow owner)
+        {
+            _owner = owner;Title = "SOL · YAML-редактор правил";AppWindow.Resize(new SizeInt32(960, 800));
+            _baseline = Model.ExportRulesYaml();
+            Editor = new TextBox
+            {
+                Name = "RulesYamlEditor", AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, MinHeight = 180,
+                MaxLength = RuleYaml.MaxLength, Header = "TYPE,значение,действие", Text = _baseline
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(Editor, ScrollBarVisibility.Auto);
+            ScrollViewer.SetVerticalScrollBarVisibility(Editor, ScrollBarVisibility.Auto);
+            Editor.PreviewKeyDown += (_, args) =>
+            {
+                if (args.Key != Windows.System.VirtualKey.Tab) return;
+                bool Down(Windows.System.VirtualKey key) => (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+                if (Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Menu)) return;
+                args.Handled = true;IndentEditor(Down(Windows.System.VirtualKey.Shift));
+            };
+            Editor.TextChanged += (_, _) => { _status.IsOpen = false;UpdateState(); };
+            var validate = Button("Проверить", () =>
+            {
+                try { Validated(Model.ValidateRulesYaml(Editor.Text), false); }
+                catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { ShowError(error); }
+            });
+            _save = Button("Сохранить правила", SaveEditor, true);
+            var reload = Button("Перечитать список", async () =>
+            {
+                if (IsDirty && !await ConfirmEditorAsync("Перечитать правила?", "Несохранённый YAML будет заменён текущим списком правил.")) return;
+                LoadCurrent();
+            });
+            var open = Button("Открыть .yaml", () => { Editor.Text = Model.ExportRulesYaml();ShowStatus(InfoBarSeverity.Informational, "Загружен демонстрационный YAML."); });
+            var export = Button("Сохранить .yaml", () => ShowStatus(InfoBarSeverity.Success, "Демонстрация: YAML сохранён в памяти."));
+            Root.RowDefinitions.Add(new() { Height = GridLength.Auto });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            Root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var heading = Label("YAML-редактор правил", "Актуальные локальные правила. Изменения применяются после проверки и сохранения.");
+            var files = Actions(open, export, Button("Копировать", () => Sol.Visual.Infrastructure.Clipboard.SetText(Editor.Text)));
+            var footer = Stack(_dirty, Actions(_save, validate, reload), _status,
+                Text("Порядок строк задаёт приоритет. Сохранение заменяет локальные правила, включая встроенные. Правила подписки управляются отдельно.", "Caption"),
+                new Expander { Header = "Формат YAML", HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Content = Text("Типы: GEOSITE, DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, GEOIP, IP-CIDR, IP-CIDR6, PROCESS-NAME, PROCESS-PATH, CUSTOM-GEOSITE. Действия: AUTO — выбор VPN/zapret с приоритетом из настроек; PROXY — только VPN-прокси; DIRECT, REJECT, ZAPRET. AUTO и PROXY — разные действия. Отключённая строка: # - TYPE,значение,действие.", "Caption") });
+            Root.Children.Add(heading);Root.Children.Add(files);Root.Children.Add(Editor);Root.Children.Add(footer);
+            Grid.SetRow(files, 1);Grid.SetRow(Editor, 2);Grid.SetRow(footer, 3);
+            _surface = new Border { Child = Root, Style = Style("EditorWindowSurface") };
+            Content = _surface;SyncTheme();UpdateState();
+            Model.Rules.CollectionChanged += RulesChanged;Model.PropertyChanged += ModelChanged;
+            owner._root.ActualThemeChanged += ThemeChanged;
+            AppWindow.Closing += async (_, args) =>
+            {
+                if (_allowClose || !IsDirty) return;
+                args.Cancel = true;if (_closingPrompt) return;_closingPrompt = true;
+                try { if (await ConfirmEditorAsync("Закрыть YAML-редактор?", "Несохранённые изменения будут потеряны.")) ForceClose(); }
+                finally { _closingPrompt = false; }
+            };
+            Closed += (_, _) =>
+            {
+                _closed = true;Model.Rules.CollectionChanged -= RulesChanged;Model.PropertyChanged -= ModelChanged;owner._root.ActualThemeChanged -= ThemeChanged;
+            };
+        }
+        private bool IsDirty => NormalizeYamlText(Editor.Text) != NormalizeYamlText(_baseline);
+        public void IndentEditor(bool unindent)
+        {
+            var edit = YamlIndentation.Create(Editor.Text, Editor.SelectionStart, Editor.SelectionLength, unindent);
+            if (Editor.Text.Length - edit.Length + edit.Text.Length > RuleYaml.MaxLength) return;
+            Editor.Select(edit.Start, edit.Length);Editor.SelectedText = edit.Text;
+            Editor.Select(edit.SelectionStart, edit.SelectionLength);
+        }
+        private void UpdateState()
+        {
+            _dirty.Text = IsDirty ? "Есть несохранённые изменения" : "Совпадает с сохранёнными правилами";
+            _save.IsEnabled = !_owner._preview && Model.CanEditRules;
+        }
+        private void SyncTheme()
+        {
+            Root.RequestedTheme = _surface.RequestedTheme = _owner._root.ActualTheme;
+            ApplyTitleBarTheme(this, Root.RequestedTheme);
+        }
+        private void ThemeChanged(FrameworkElement sender, object args) => SyncTheme();
+        private void ModelChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(DemoViewModel.CanEditRules)) UpdateState();
+            if (args.PropertyName == nameof(DemoViewModel.Rules)) QueueRulesSync();
+        }
+        private void RulesChanged(object? sender, NotifyCollectionChangedEventArgs args)
+            => QueueRulesSync();
+        private void QueueRulesSync()
+        {
+            if (_syncQueued || _closed) return;_syncQueued = true;
+            DispatcherQueue.TryEnqueue(() => { _syncQueued = false;if (!_closed) RefreshIfClean(); });
+        }
+        public void RefreshIfClean()
+        {
+            if (_baseline == Model.ExportRulesYaml()) return;
+            if (!IsDirty) LoadCurrent();
+            else ShowStatus(InfoBarSeverity.Warning, "Список правил изменился. Ваш текст сохранён в редакторе. Перед применением перечитайте список.");
+        }
+        private void LoadCurrent()
+        {
+            _baseline = Model.ExportRulesYaml();Editor.Text = _baseline;_status.IsOpen = false;UpdateState();
+        }
+        public void SaveEditor()
+        {
+            try { var count = Model.SaveRulesYaml(Editor.Text, _baseline);LoadCurrent();Validated(count, true); }
+            catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { ShowError(error); }
+        }
+        private void Validated(int count, bool saved) => ShowStatus(InfoBarSeverity.Success,
+            saved ? $"Сохранено правил: {count}. Список обновлён." : $"Ошибок нет. Правил: {count}. Можно сохранить.");
+        private void ShowStatus(InfoBarSeverity severity, string message) { _status.Severity = severity;_status.Message = message;_status.IsOpen = true; }
+        private void ShowError(Exception error)
+        {
+            ShowStatus(InfoBarSeverity.Error, error.Message);
+            if (error is not RuleYamlException yaml) return;
+            var offset = 0;var line = 1;
+            while (offset < Editor.Text.Length && line < yaml.Line)
+            {
+                if (Editor.Text[offset] == '\n' || Editor.Text[offset] == '\r' && (offset + 1 >= Editor.Text.Length || Editor.Text[offset + 1] != '\n')) line++;
+                offset++;
+            }
+            var end = offset;while (end < Editor.Text.Length && Editor.Text[end] is not ('\r' or '\n')) end++;
+            Editor.Focus(FocusState.Programmatic);Editor.Select(offset, end - offset);
+        }
+        private async Task<bool> ConfirmEditorAsync(string title, string message)
+        {
+            var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title, Content = Text(message), PrimaryButtonText = "Продолжить", CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Close };
+            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        }
+        public void ForceClose() { _allowClose = true;Close(); }
+    }
+}

@@ -1,0 +1,98 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics;
+using Windows.Graphics.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+namespace Sol.Visual;
+public sealed partial class MainWindow
+{
+    private Task CaptureCompactHeadersAsync(string directory) => CapturePreviewAsync(directory);
+    private async Task CapturePreviewAsync(string directory)
+    {
+        Directory.CreateDirectory(directory);File.WriteAllText(Path.Combine(directory,"result.txt"),"RUNNING");
+        try
+        {
+            Model.ConnectCommand.Execute(null);await Task.Delay(750);
+            if(!Model.Connected)throw new InvalidOperationException("Demo connect state did not change.");
+            Model.ApplyDisplayState("default");
+            var rule=Model.Rules[0];var enabled=rule.Enabled;rule.Toggle.Execute(null);
+            if(rule.Enabled==enabled)throw new InvalidOperationException("Demo rule toggle did not change.");rule.Toggle.Execute(null);
+            var server=Model.Profiles[0];var favorite=Model.IsServerFavorite(server.Id);Model.FavoriteCommand.Execute(server);
+            if(favorite==Model.IsServerFavorite(server.Id))throw new InvalidOperationException("Demo favorite did not change.");Model.FavoriteCommand.Execute(server);
+            var yaml=Model.ExportRulesYaml();var disabled=Model.Rules.Count(row=>!row.Enabled);var count=Model.Rules.Count;
+            Model.SaveRulesYaml(yaml,yaml);
+            if(Model.Rules.Count!=count||Model.Rules.Count(row=>!row.Enabled)!=disabled)throw new InvalidOperationException("Demo YAML roundtrip changed rows or disabled state.");
+            foreach(var theme in new[]{ElementTheme.Light,ElementTheme.Dark})
+            foreach(var width in new[]{1160,640})
+            {
+                _root.RequestedTheme=theme;AppWindow.Resize(new SizeInt32(width,900));await Task.Delay(200);
+                foreach(var page in new[]{"home","servers","rules","zapret","telegram","domains","diagnostics","settings"})
+                {
+                    Model.Page=page;RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-{page}.png"),_root);
+                }
+                async Task DialogCapture(string name,Func<Task> show)
+                {
+                    var pending=show();await Task.Delay(280);await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-{name}.png"),_root);
+                    _activeDialog?.Hide();await pending;
+                }
+                await DialogCapture("subscription",()=>SubscriptionDialogAsync());
+                await DialogCapture("rule",()=>RuleDialogAsync());
+                await DialogCapture("domain",()=>DomainDialogAsync());
+                await DialogCapture("ping",()=>PingSettingsDialogAsync());
+                await DialogCapture("strategy",()=>StrategyDialogAsync());
+                await DialogCapture("proxy",async()=>{await ProxyConflictDialogAsync();});
+                ShowRulesYamlEditor();await Task.Delay(200);await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-yaml.png"),_rulesYamlWindow!.Surface);
+                _rulesYamlWindow.Editor.Text="rules:\n  - BAD,example.org,AUTO";_rulesYamlWindow.SaveEditor();
+                await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-yaml-error.png"),_rulesYamlWindow.Surface);_rulesYamlWindow.ForceClose();
+                Model.Page="servers";_serversTab="Подписки";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-subscriptions.png"),_root);_serversTab="Серверы";
+                Model.Page="zapret";
+                foreach(var tab in new[]{"Подбор","Источники и настройки"}){_dpiTab=tab;RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-{(tab=="Подбор"?"auto":"sources")}.png"),_root);}_dpiTab="Стратегии";
+                Model.Page="domains";_domainsTab="GEOSITE / GEOIP";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-geo.png"),_root);_domainsTab="Свои наборы";
+                foreach(var state in new[]{"connected","loading","error"}){Model.ApplyDisplayState(state);Model.Page="home";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-state-{state}.png"),_root);}
+                var profiles=Model.Profiles.ToArray();var subscriptions=Model.Subscriptions.ToArray();var selected=Model.Selected;
+                Model.ApplyDisplayState("empty");RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-state-empty.png"),_root);
+                foreach(var item in profiles)Model.Profiles.Add(item);foreach(var item in subscriptions)Model.Subscriptions.Add(item);Model.Selected=selected;Model.ApplyDisplayState("default");
+            }
+            File.WriteAllText(Path.Combine(directory,"result.txt"),"PASS: 8 pages, all tabs, 6 dialogs, YAML window and connected/loading/error/empty states in Light/Dark at 1160/640. Connect, favorites and rule toggle interactions verified. Demo state only; no SOL backend.");
+        }
+        catch(Exception error){File.WriteAllText(Path.Combine(directory,"result.txt"),error.ToString());}
+        finally{_exiting=true;Close();Application.Current.Exit();}
+    }
+    private static T? FindVisual<T>(DependencyObject parent, Func<T, bool> predicate) where T : DependencyObject
+    {
+        if (parent is T found && predicate(found)) return found;
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var result = FindVisual(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i), predicate);
+            if (result != null) return result;
+        }
+        return null;
+    }
+    private static IEnumerable<T> VisualElements<T>(DependencyObject parent) where T : DependencyObject
+    {
+        if (parent is T element) yield return element;
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+            foreach (var child in VisualElements<T>(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i))) yield return child;
+    }
+    private async Task CaptureAsync(string path, UIElement? surface = null)
+    {
+        await Task.Delay(180);_root.UpdateLayout();
+        var bitmap = new RenderTargetBitmap();await bitmap.RenderAsync(surface ?? _pageHost);
+        var pixels = await bitmap.GetPixelsAsync();
+        var data = pixels.ToArray();
+        // RenderTargetBitmap omits composition backdrops. Composite its premultiplied
+        // pixels on the theme's base surface so exported PNGs remain readable.
+        var background = _root.ActualTheme == ElementTheme.Light ? 249 : 32;
+        for (var i = 0; i < data.Length; i += 4)
+        {
+            var remaining = 255 - data[i + 3];
+            for (var channel = 0; channel < 3; channel++) data[i + channel] = (byte)Math.Min(255, data[i + channel] + background * remaining / 255);
+            data[i + 3] = 255;
+        }
+        await using var file = File.Create(path);
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, file.AsRandomAccessStream());
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, data);
+        await encoder.FlushAsync();
+    }
+}
