@@ -1,0 +1,104 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Sol.Core.Diagnostics;
+using Sol.Core.Engines;
+using Sol.Infrastructure.Mihomo;
+
+namespace Sol.Engine.Tests;
+
+public sealed class EngineLifecycleTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "SOL.Engine.Tests", Guid.NewGuid().ToString("N"));
+    private static string Binary
+    {
+        get
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "engines", "mihomo.json"))) directory = directory.Parent;
+            return Path.Combine(directory?.FullName ?? throw new InvalidOperationException("Repository root missing."), "artifacts", "engines", "mihomo", "mihomo.exe");
+        }
+    }
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+    private static string Config(int port, string secret) => JsonSerializer.Serialize(new Dictionary<string, object>
+    {
+        ["external-controller"] = $"127.0.0.1:{port}", ["secret"] = secret,
+        ["mixed-port"] = 0, ["port"] = 0, ["socks-port"] = 0,
+        ["allow-lan"] = false, ["ipv6"] = false, ["log-level"] = "info",
+        ["tun"] = new { enable = false }, ["dns"] = new { enable = false },
+        ["rules"] = new[] { "MATCH,REJECT" }
+    });
+
+    [Fact]
+    public async Task RealEngineStartsAuthenticatesRejectsDuplicateStopsAndRestarts()
+    {
+        using var diagnostics = new MihomoDiagnostics();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        var port = FreePort();
+        var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        await engine.StartAsync(Config(port, secret), port, secret, default);
+        Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
+        Assert.Contains("1.19.33", engine.Snapshot.Version);
+        using var child = Process.GetProcessById(engine.Snapshot.ProcessId!.Value);
+        Assert.Equal(EngineReadinessStatus.Unauthorized, (await diagnostics.CheckAsync(port, "incorrect", default)).Status);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync(Config(port, secret), port, secret, default));
+        Assert.False(child.HasExited);
+        await engine.StopAsync();
+        Assert.True(child.HasExited);
+        Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
+        Assert.False(File.Exists(Path.Combine(_directory, "config.json")));
+        Assert.DoesNotContain(engine.RecentLogs, line => line.Contains(secret));
+        await engine.StartAsync(Config(port, secret), port, secret, default);
+        Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
+    }
+
+    [Fact]
+    public async Task InvalidConfigurationCannotReachRunningState()
+    {
+        using var diagnostics = new MihomoDiagnostics();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync("{\"mixed-port\":\"invalid\"}", FreePort(), new string('a', 64), default));
+        Assert.Equal(EnginePhase.Faulted, engine.Snapshot.Phase);
+        Assert.Null(engine.Snapshot.ProcessId);
+        Assert.False(File.Exists(Path.Combine(_directory, "config.json")));
+    }
+
+    [Fact]
+    public async Task UnexpectedExitIsReportedAsFaulted()
+    {
+        using var diagnostics = new MihomoDiagnostics();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Changed += state => { if (state.Phase == EnginePhase.Faulted) faulted.TrySetResult(); };
+        var port = FreePort();
+        var secret = new string('b', 64);
+        await engine.StartAsync(Config(port, secret), port, secret, default);
+        using var child = Process.GetProcessById(engine.Snapshot.ProcessId!.Value);
+        child.Kill();
+        await faulted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(EnginePhase.Faulted, engine.Snapshot.Phase);
+    }
+
+    [Fact]
+    public async Task TamperedExecutableIsRejectedBeforeExecution()
+    {
+        Directory.CreateDirectory(_directory);
+        var fake = Path.Combine(_directory, "not-mihomo.exe");
+        await File.WriteAllTextAsync(fake, "untrusted executable");
+        using var diagnostics = new MihomoDiagnostics();
+        await using var engine = new MihomoEngine(fake, Path.Combine(_directory, "runtime"), diagnostics);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync("{}", FreePort(), new string('c', 64), default));
+        Assert.Equal(EnginePhase.Faulted, engine.Snapshot.Phase);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+    }
+}
