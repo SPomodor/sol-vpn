@@ -1,3 +1,4 @@
+using static Sol.Visual.Shared.UiElements;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -23,6 +24,7 @@ public sealed partial class MainWindow
             var yaml=Model.ExportRulesYaml();var disabled=Model.Rules.Count(row=>!row.Enabled);var count=Model.Rules.Count;
             Model.SaveRulesYaml(yaml,yaml);
             if(Model.Rules.Count!=count||Model.Rules.Count(row=>!row.Enabled)!=disabled)throw new InvalidOperationException("Demo YAML roundtrip changed rows or disabled state.");
+            await VerifyRulesListAsync();
             foreach(var theme in new[]{ElementTheme.Light,ElementTheme.Dark})
             foreach(var width in new[]{1160,640,480})
             {
@@ -74,20 +76,10 @@ public sealed partial class MainWindow
                 Model.ApplyDisplayState("empty");RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-state-empty.png"),_root);
                 foreach(var item in profiles)Model.Profiles.Add(item);foreach(var item in subscriptions)Model.Subscriptions.Add(item);Model.Selected=selected;Model.ApplyDisplayState("default");
             }
-            File.WriteAllText(Path.Combine(directory,"result.txt"),"PASS: 8 pages, settings scroll, all tabs, 6 visible dialogs, YAML window and connected/loading/error/empty states in Light/Dark at 1160/640/480. Connect, favorites, rule toggle, YAML roundtrip and live empty feedback for rules/strategies verified. Demo state only; no SOL backend.");
+            File.WriteAllText(Path.Combine(directory,"result.txt"),"PASS: 8 pages, settings scroll, all tabs, 6 visible dialogs, YAML window and connected/loading/error/empty states in Light/Dark at 1160/640/480. Connect, favorites, rule toggle, YAML roundtrip and live empty feedback for rules/strategies verified. Rules list UI toggle, busy state, order refresh, model synchronization and unload subscriptions verified. Demo state only; no SOL backend.");
         }
         catch(Exception error){File.WriteAllText(Path.Combine(directory,"result.txt"),error.ToString());}
         finally{_exiting=true;Close();Application.Current.Exit();}
-    }
-    private static T? FindVisual<T>(DependencyObject parent, Func<T, bool> predicate) where T : DependencyObject
-    {
-        if (parent is T found && predicate(found)) return found;
-        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var result = FindVisual(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i), predicate);
-            if (result != null) return result;
-        }
-        return null;
     }
     private static IEnumerable<T> VisualElements<T>(DependencyObject parent) where T : DependencyObject
     {

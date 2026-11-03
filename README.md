@@ -33,10 +33,11 @@
 | Путь | Содержимое |
 |---|---|
 | `src/Sol.Visual/Themes/SolTheme.xaml` | Цвета, стили, поверхности, отступы, выделения |
-| `src/Sol.Visual/Views/MainWindow.cs` | Основное окно, навигация, общие UI-компоненты |
+| `src/Sol.Visual/Views/MainWindow.cs` | Основное окно, навигация и сборка экранов |
 | `src/Sol.Visual/Views/Pages.cs` | Вёрстка восьми страниц |
 | `src/Sol.Visual/Views/Dialogs.cs` | Диалоги и визуал наборов доменов |
-| `src/Sol.Visual/Views/RuleList.cs` | Строки правил и drag-and-drop |
+| `src/Sol.Visual/Features/Rules/` | Независимый компонент списка правил, его интерфейс и модели строк |
+| `src/Sol.Visual/Shared/UiElements.cs` | Общие функции построения UI и подписки элементов |
 | `src/Sol.Visual/Views/RuleYamlEditor.cs` | Окно YAML-редактора |
 | `src/Sol.Visual/Views/ServerPingSettings.cs` | Диалог настроек пинга |
 | `src/Sol.Visual/Views/CatalogSourcesView.cs` | Карточки источников стратегий |
@@ -47,6 +48,8 @@
 | `src/Sol.Visual/QA/` | Снимки интерфейса и проверка визуальных сценариев |
 
 В этом проекте намеренно сохранена программная вёрстка WinUI из рабочего интерфейса; стили вынесены в XAML. Это отдельная копия дизайна: изменения здесь не применяются автоматически к рабочему SOL.
+
+Границы первого этапа архитектурного рефакторинга и следующие шаги описаны в [ARCHITECTURE.md](ARCHITECTURE.md). `Build.ps1` проверяет изоляцию прототипа и запрещённые зависимости новых компонентов перед сборкой.
 
 ## Просмотр состояний
 

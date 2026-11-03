@@ -1,3 +1,4 @@
+using static Sol.Visual.Shared.UiElements;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -108,7 +109,6 @@ public sealed partial class MainWindow : Window
     private void Navigate(string key, bool refresh = false)
     {
         if (_currentPage == key && !refresh) return;
-        CancelRuleDrag();
         foreach (var cleanup in _pageCleanup) cleanup();_pageCleanup.Clear();
         _currentPage = key;
         if (_items.TryGetValue(key, out var item)) _navigation.SelectedItem = item;
@@ -145,31 +145,9 @@ public sealed partial class MainWindow : Window
         Model.ConnectCommand.Execute(null);
         Model.ConfirmProxyConflict = () => false;
     }
-    private static Style Style(string key) => (Style)Application.Current.Resources[key];
     private static void ApplyTitleBarTheme(Window window, ElementTheme theme)
         => window.AppWindow.TitleBar.PreferredTheme = theme == ElementTheme.Dark
             ? Microsoft.UI.Windowing.TitleBarTheme.Dark : Microsoft.UI.Windowing.TitleBarTheme.Light;
-    private static TextBlock Text(string text, string? style = null)
-    {
-        var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Style = style == null ? null : Style(style) };
-        if (style is "PageTitle" or "SectionTitle") Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(block, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-        return block;
-    }
-    private static StackPanel Stack(params UIElement[] children)
-    {
-        var stack = new StackPanel { Spacing = 12 };
-        foreach (var child in children) stack.Children.Add(child);return stack;
-    }
-    private static WrapPanel Actions(params UIElement[] children)
-    {
-        var panel = new WrapPanel();foreach (var child in children) panel.Children.Add(child);return panel;
-    }
-    private static Button Button(string label, Action action, bool accent = false)
-    {
-        var button = new Button { Content = label, MinHeight = 36 };
-        if (accent) button.Style = Style("AccentButtonStyle");
-        button.Click += (_, _) => action();return button;
-    }
     private Button Command(string label, Sol.Visual.Demo.Command command, object? parameter = null, bool accent = false)
     {
         var button = new Button { Content = label, MinHeight = 36, Command = _preview ? null : command, CommandParameter = parameter };
@@ -178,23 +156,6 @@ public sealed partial class MainWindow : Window
         return button;
     }
     private static Border Panel(UIElement child) => new() { Child = child, Style = Style("Panel") };
-    private static Grid Row(FrameworkElement body, FrameworkElement action)
-    {
-        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 0, MinHeight = 36 };
-        grid.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        grid.RowDefinitions.Add(new() { Height = GridLength.Auto });grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        grid.Children.Add(body);grid.Children.Add(action);Grid.SetColumn(action, 1);
-        action.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        grid.SizeChanged += (_, e) =>
-        {
-            var narrow = e.NewSize.Width < 510;
-            grid.RowSpacing = narrow ? 8 : 0;
-            Grid.SetColumn(action, narrow ? 0 : 1);Grid.SetRow(action, narrow ? 1 : 0);Grid.SetColumnSpan(action, narrow ? 2 : 1);
-            Grid.SetColumnSpan(body, narrow ? 2 : 1);
-        };
-        return grid;
-    }
     private static StackPanel Label(string title, string detail)
     {
         var label = Stack(Text(title, "FieldTitle"), Text(detail, "Caption"));label.Spacing = 4;return label;
@@ -239,14 +200,6 @@ public sealed partial class MainWindow : Window
         PropertyChangedEventHandler handler = (_, _) => update();Model.PropertyChanged += handler;
         _pageCleanup.Add(() => Model.PropertyChanged -= handler);
     }
-    private static void WatchElement(FrameworkElement element, INotifyPropertyChanged source, Action update)
-    {
-        var subscribed = false;
-        PropertyChangedEventHandler handler = (_, _) => update();
-        element.Loaded += (_, _) => { if (!subscribed) { subscribed = true;source.PropertyChanged += handler; }update(); };
-        element.Unloaded += (_, _) => { if (subscribed) { subscribed = false;source.PropertyChanged -= handler; } };
-        update();
-    }
     private static Border MarkedRow(UIElement content, bool selected, bool favorite)
         => new() { Child = content, Tag = "SolListRow", Style = Style(selected ? "SelectedListRow" : favorite ? "FavoriteListRow" : "ListRow") };
     private TextBlock Live(Func<string> text, string? style = null)
@@ -283,20 +236,6 @@ public sealed partial class MainWindow : Window
         var syncing = false;
         toggle.Toggled += (_, _) => { if (!syncing && command.CanExecute(null) && !_preview) command.Execute(null); };
         Watch(() => { syncing = true;toggle.IsOn = read();toggle.IsEnabled = !_preview && command.CanExecute(null);syncing = false; });return toggle;
-    }
-    private static ListView List(System.Collections.IEnumerable items, Func<object, UIElement> render, double height = 440)
-    {
-        var list = new ListView { ItemsSource = items, SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = false, MaxHeight = height, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        list.ContainerContentChanging += (_, e) =>
-        {
-            if (!e.InRecycleQueue)
-            {
-                e.ItemContainer.Padding = new(0);e.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                var content = render(e.Item);
-                e.ItemContainer.ContentTemplate = null;e.ItemContainer.Content = content is Border { Tag: "SolListRow" } ? content : new Border { Child = content, Style = Style("ListRow") };e.Handled = true;
-            }
-        };
-        return list;
     }
     private static Pivot Tabs(string[] names, string selected, Action<string> change)
     {

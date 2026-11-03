@@ -1,3 +1,4 @@
+using static Sol.Visual.Shared.UiElements;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -139,11 +140,8 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Rules()
     {
-        var rules = List(Model.RulesView, o =>
-        {
-            return RuleItem((RuleRow)o);
-        });
-        rules.Name = "RulesList";
+        var rules = new Features.Rules.RulesListView(Model,
+            id => RuleDialogAsync(Model.GetEditableRule(id)), ConfirmAsync, _preview);
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
             LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? $"Правил: {Model.RulesView.Cast<object>().Count()}" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"),

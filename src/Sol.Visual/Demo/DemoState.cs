@@ -1,11 +1,13 @@
+using Sol.Visual.Features.Rules;
 using System.Collections.ObjectModel;
 using Sol.Visual.Infrastructure;
 namespace Sol.Visual.Demo;
 
-public sealed partial class DemoViewModel
+public sealed partial class DemoViewModel : IRulesListModel
 {
     public ObservableCollection<ServerProfile> Profiles { get; } = [];
     public ObservableCollection<SubscriptionInfo> Subscriptions { get; } = [];
+    System.Collections.IEnumerable IRulesListModel.Rows => RulesView;
     public ObservableCollection<RuleRow> Rules { get; } = [];
     public ObservableCollection<CustomDomainSet> DomainSets { get; } = [];
     public ObservableCollection<string> Events { get; } = [];
@@ -112,7 +114,9 @@ public sealed partial class DemoViewModel
         id??=Guid.NewGuid().ToString("N");var encoded=kind switch{RuleValueKind.Process=>"process:",RuleValueKind.Ip=>"ip:",RuleValueKind.FullDomain=>"full:",RuleValueKind.Geosite=>"geosite:",RuleValueKind.CustomGeosite=>"sol-set:",RuleValueKind.Keyword=>"keyword:",RuleValueKind.Geoip=>"geoip:",_=>"domain:"};
         var data=new SiteRule(id,value,[encoded+value],direction,true);_rules[id]=data;
         var existing=Rules.FirstOrDefault(rule=>rule.Id==id);var index=existing==null?Rules.Count:Rules.IndexOf(existing);if(existing!=null)Rules.Remove(existing);
-        RuleRow row=null!;row=new(){Id=id,Name=value,Direction=direction,MatchSummary=kind+", "+value,Toggle=new(_=>{row.Enabled=!row.Enabled;_rules[id]=_rules[id] with{Enabled=row.Enabled};Changed(nameof(Rules));}),Delete=new(_=>{Rules.Remove(row);_rules.Remove(id);}),MoveUp=new(_=>MoveRuleRelative(id,Rules[Math.Max(0,Rules.IndexOf(row)-1)].Id,false)),MoveDown=new(_=>MoveRuleRelative(id,Rules[Math.Min(Rules.Count-1,Rules.IndexOf(row)+1)].Id,true))};Rules.Insert(index,row);
+        RuleRow row=null!;row=new(){Id=id,Name=value,
+            Badge=kind switch { RuleValueKind.Domain=>"DOMAIN", RuleValueKind.FullDomain=>"FULL", RuleValueKind.Geosite=>"GEOSITE", RuleValueKind.CustomGeosite=>"НАБОР", RuleValueKind.Keyword=>"KEYWORD", RuleValueKind.Geoip=>"GEOIP", RuleValueKind.Ip=>"IP", RuleValueKind.Process=>"PROCESS", _=>"ПРАВИЛО" },
+            Direction=direction switch { "vpn"=>"PROXY", "direct"=>"DIRECT", "block"=>"BLOCK", "zapret"=>"ZAPRET", "vpn-zapret"=>"AUTO", _=>direction },MatchSummary=kind+", "+value,Toggle=new Command(_=>{row.Enabled=!row.Enabled;_rules[id]=_rules[id] with{Enabled=row.Enabled};Changed(nameof(Rules));}),Delete=new Command(_=>{Rules.Remove(row);_rules.Remove(id);}),MoveUp=new Command(_=>MoveRuleRelative(id,Rules[Math.Max(0,Rules.IndexOf(row)-1)].Id,false)),MoveDown=new Command(_=>MoveRuleRelative(id,Rules[Math.Min(Rules.Count-1,Rules.IndexOf(row)+1)].Id,true))};Rules.Insert(index,row);
     }
     public void MoveRuleRelative(string id,string target,bool after){var row=Rules.FirstOrDefault(rule=>rule.Id==id);var other=Rules.FirstOrDefault(rule=>rule.Id==target);if(row==null||other==null||row==other)return;Rules.Remove(row);Rules.Insert(Math.Min(Rules.Count,Rules.IndexOf(other)+(after?1:0)),row);}
     private static string KindName(RuleValueKind kind)=>kind switch{RuleValueKind.Geosite=>"GEOSITE",RuleValueKind.FullDomain=>"DOMAIN",RuleValueKind.Process=>"PROCESS-NAME",RuleValueKind.Ip=>"IP-CIDR",RuleValueKind.Geoip=>"GEOIP",RuleValueKind.Keyword=>"DOMAIN-KEYWORD",RuleValueKind.CustomGeosite=>"CUSTOM-GEOSITE",_=>"DOMAIN-SUFFIX"};

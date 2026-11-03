@@ -38,19 +38,6 @@ public sealed record ZapretPreset(string Id, string DisplayName, string Source) 
 public sealed record StrategyScore(string Id, string Name, string Summary);
 public sealed record DemoStrategySource(string[] Arguments);
 public sealed class ProbeRow(string domain) : Observable { public string Domain => domain;public string Tls12 => "✓";public string Tls13 => "✓";public string Https => "200 OK"; }
-public sealed class RuleRow : Observable
-{
-    public required string Id { get; init; }
-    public required string Name { get; init; }
-    public string MatchSummary { get; init; } = "Демонстрационное условие";
-    public string Source => "Локальное правило";
-    public string Direction { get; init; } = "PROXY";
-    private bool _enabled = true;
-    public bool Enabled { get => _enabled;set => Set(ref _enabled, value); }
-    public bool CanEdit => true;public bool CanDelete => true;public bool CanReorder => true;
-    public required Command Toggle { get; init; }public required Command Delete { get; init; }
-    public required Command MoveUp { get; init; }public required Command MoveDown { get; init; }
-}
 public static class RuleValues
 {
     public static (RuleValueKind Kind, string Value) Decode(string text, bool ip = false)

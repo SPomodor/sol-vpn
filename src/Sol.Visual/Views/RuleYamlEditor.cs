@@ -1,3 +1,4 @@
+using static Sol.Visual.Shared.UiElements;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
