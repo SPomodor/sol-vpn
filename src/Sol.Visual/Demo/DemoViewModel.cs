@@ -1,3 +1,4 @@
+using Sol.Core.Settings;
 using Sol.Visual.Features.Rules;
 using System.Collections.ObjectModel;
 using Sol.Visual.Infrastructure;

@@ -11,6 +11,7 @@ namespace Sol.Visual;
 public sealed partial class MainWindow : Window
 {
     public DemoViewModel Model { get; }
+    private readonly Infrastructure.FoundationRuntime _foundation;
     private readonly Grid _root = new();
     private readonly NavigationView _navigation = new();
     private readonly ContentControl _pageHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
@@ -28,7 +29,15 @@ public sealed partial class MainWindow : Window
         Title = "SOL · Визуальный проект";
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new SizeInt32(1160, 840));
+        var startupArgs = Environment.GetCommandLineArgs();
+        var demo = preview || startupArgs.Contains("--demo") || startupArgs.Any(arg =>
+            arg.StartsWith("--capture=") || arg.StartsWith("--capture-headers=") || arg.StartsWith("--state=") || arg.StartsWith("--dialog="));
+        _foundation = new Infrastructure.FoundationRuntime(demo);
         Model = new DemoViewModel();
+        var preferences = _foundation.Model.Preferences;
+        Model.PingMode = preferences.PingMode;
+        Model.PingUrl = preferences.PingUrl;
+        Model.PingTimeoutMs = preferences.PingTimeoutMs;
         _root.RequestedTheme = LoadTheme();
         if (Enum.TryParse<ElementTheme>(Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--theme="))?[8..], true, out var previewTheme)) _root.RequestedTheme = previewTheme;
         Content = _root;
@@ -59,8 +68,14 @@ public sealed partial class MainWindow : Window
         Model.AutoReviewRequested += ShowAutoReview;
         // The shared connection method has a synchronous confirmation hook. Prompt
         // before executing it, then grant approval only for that one invocation.
-        Closed += (_, _) => { _rulesYamlWindow?.ForceClose();foreach (var cleanup in _pageCleanup) cleanup();_pageCleanup.Clear();_tray?.Dispose();Model.PropertyChanged -= ModelChanged;Model.AutoReviewRequested -= ShowAutoReview;Model.Dispose(); };
+        Closed += (_, _) => { _rulesYamlWindow?.ForceClose();foreach (var cleanup in _pageCleanup) cleanup();_pageCleanup.Clear();_tray?.Dispose();Model.PropertyChanged -= ModelChanged;Model.AutoReviewRequested -= ShowAutoReview;Model.Dispose();_foundation.Dispose(); };
         if (!preview) _tray = new TrayIcon(this, () => DispatcherQueue.TryEnqueue(ShowWindow), () => DispatcherQueue.TryEnqueue(async () => await ExitAsync()), () => [Model.VpnStateTitle, Model.ZapretRunLabel, Model.TelegramProxyRunning ? "Telegram: включён" : "Telegram: выключен"]);
+        AppWindow.Closing += (_, args) =>
+        {
+            if (_exiting || _tray == null) return;
+            args.Cancel = true;
+            AppWindow.Hide();
+        };
         var args = Environment.GetCommandLineArgs();
         var page = args.FirstOrDefault(a => a.StartsWith("--page="))?[7..] ?? "home";
         if (!_items.ContainsKey(page)) page = "home";
@@ -174,7 +189,9 @@ public sealed partial class MainWindow : Window
             feedback.Message = Model.Message;
             feedback.IsOpen = !string.IsNullOrWhiteSpace(Model.Message) && Model.Message != "Визуальный проект · демонстрационные данные" && !(Model.VpnHasError && _currentPage == "home");
         });
-        var demoNote = Text("Демонстрационный режим · изменения действуют до перезапуска", "Caption");
+        var demoNote = Text(_foundation.IsDemo
+            ? "Демонстрационный режим · изменения действуют до перезапуска"
+            : "Сетевые действия пока демонстрационные · настройки API и пинга сохраняются", "Caption");
         demoNote.Margin = new(0, 8, 0, 0);body.Children.Add(feedback);
         body.Children.Add(demoNote);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };

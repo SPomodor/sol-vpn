@@ -1,3 +1,4 @@
+using Sol.Core.Settings;
 using static Sol.Visual.Shared.UiElements;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,7 +10,7 @@ public sealed partial class MainWindow
 {
     private string PingSummary()
     {
-        var mode = Model.PingMode switch { ServerPingMode.Tcp => "TCP", ServerPingMode.Icmp => "ICMP", _ => "Xray" };
+        var mode = Model.PingMode switch { ServerPingMode.Tcp => "TCP", ServerPingMode.Icmp => "ICMP", _ => "mihomo" };
         var index = Array.FindIndex(ServerPingOptions.PresetUrls.ToArray(), preset => preset.Equals(Model.PingUrl, StringComparison.OrdinalIgnoreCase));
         var target = index switch { 0 => "Google", 1 => "Cloudflare", 2 => "Apple", _ => new Uri(Model.PingUrl).IdnHost };
         return $"Пинг {mode} | {target} | {Model.PingTimeoutMs / 1000d:0.##} с";
@@ -28,7 +29,7 @@ public sealed partial class MainWindow
         {
             (ServerPingMode.Tcp, "TCP", "Соединение с портом сервера"),
             (ServerPingMode.Icmp, "ICMP", "Обычный сетевой ping"),
-            (ServerPingMode.Xray, "Через Xray", "HTTP-запрос через проверяемый профиль")
+            (ServerPingMode.Mihomo, "Через mihomo", "HTTP-запрос через проверяемый профиль")
         })
         {
             if (modeRows.Children.Count > 0) modeRows.Children.Add(new Border { Style = Style("Divider") });
@@ -44,7 +45,7 @@ public sealed partial class MainWindow
         }
         var modeCard = new Border { Style = Style("Panel"), Padding = new(0), Child = modeRows };
         var url = new TextBox { Name = "PingProbeUrl", Text = Model.PingUrl, PlaceholderText = "https://example.org/", MaxLength = 2048, TextWrapping = TextWrapping.NoWrap, AcceptsReturn = false };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(url, "URL для проверки через Xray");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(url, "URL для проверки через mihomo");
         var presetButtons = new List<Button>();var labels = new[] { "Google", "Cloudflare", "Apple" };
         void RefreshPresets()
         {
@@ -80,7 +81,7 @@ public sealed partial class MainWindow
         var error = Text("", "InlineError");error.Visibility = Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         var body = Stack(Text("Протокол", "Caption"), modeCard, Text("URL-тест", "Caption"), urlCard,
-            Text("URL используется для проверки через Xray.", "Caption"), error);
+            Text("URL используется для проверки через mihomo.", "Caption"), error);
         body.Name = "PingSettingsBody";body.Spacing = 8;body.Width = Math.Clamp(_root.XamlRoot.Size.Width - 80, 240, 440);
         var dialog = Dialog(PingSummary(), body);
         void UpdateEnabled() => dialog.IsPrimaryButtonEnabled = !_preview && !Model.IsPingingServers;
@@ -88,8 +89,13 @@ public sealed partial class MainWindow
         Model.PropertyChanged += handler;UpdateEnabled();
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            try { Model.SaveServerPingSettings(mode, url.Text, timeoutMs); }
-            catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+            try
+            {
+                _foundation.Model.SavePreferences(_foundation.Model.Preferences with
+                    { PingMode = mode, PingUrl = url.Text, PingTimeoutMs = timeoutMs });
+                Model.SaveServerPingSettings(mode, url.Text, timeoutMs);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
             { args.Cancel = true;error.Text = exception.Message;error.Visibility = Visibility.Visible; }
         };
         try { await dialog.ShowAsync(); }

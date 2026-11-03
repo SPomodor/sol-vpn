@@ -54,7 +54,6 @@ public static class DemoCatalog
     public static string[] Tags => ["youtube", "telegram", "discord", "google", "private", "ru", "netflix", "openai"];
     public static (int Type, string Value)[] Domains(string tag) => [(2,tag + ".com"),(3,"cdn." + tag + ".com"),(2,"api." + tag + ".com")];
 }
-public enum ServerPingMode { Tcp, Icmp, Xray }
 public static class ServerPingOptions
 {
     public static string[] PresetUrls => ["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204", "https://captive.apple.com/hotspot-detect.html"];

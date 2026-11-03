@@ -14,6 +14,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sol.Core\Sol.Core.csproj" />
+    <ProjectReference Include="..\Sol.Infrastructure\Sol.Infrastructure.csproj" />
+  </ItemGroup>
   <Target Name="CopyUnpackagedResources" AfterTargets="Publish">
     <Copy SourceFiles="$(TargetDir)$(AssemblyName).pri" DestinationFolder="$(PublishDir)" Condition="Exists('$(TargetDir)$(AssemblyName).pri')" />
   </Target>

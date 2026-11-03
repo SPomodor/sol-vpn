@@ -1,3 +1,4 @@
+using Sol.Core.Settings;
 using Sol.Visual.Features.Rules;
 using System.Collections.ObjectModel;
 using Sol.Visual.Infrastructure;
@@ -92,7 +93,7 @@ public sealed partial class DemoViewModel : IRulesListModel
         DomainSets.Add(new("Рабочие сервисы",["example.org","cdn.example.org"]));DomainSets.Add(new("Медиа",["video.example","static.example"]));
         foreach(var domain in new[]{"youtube.com","discord.com","googlevideo.com","telegram.org"})ZapretProbeRows.Add(new(domain));
         foreach(var preset in Presets.Take(4))Scores.Add(new(preset.Id,preset.DisplayName,"TLS 1.2 ✓ · TLS 1.3 ✓ · HTTPS ✓"));
-        Events.Add("12:04:31  Интерфейс готов · демонстрационные данные");Events.Add("12:04:32  Xray: пример сообщения компонента");Events.Add("12:04:33  zapret: пример статуса стратегии");Events.Add("12:04:34  Telegram: пример результата проверки");
+        Events.Add("12:04:31  Интерфейс готов · демонстрационные данные");Events.Add("12:04:32  mihomo: пример сообщения компонента");Events.Add("12:04:33  zapret: пример статуса стратегии");Events.Add("12:04:34  Telegram: пример результата проверки");
     }
     private void SeedPresets(){foreach(var preset in new[]{new ZapretPreset("alt11","Flowseal (ALT11)","Flowseal/zapret-discord-youtube"),new("alt8","Flowseal (ALT8)","Flowseal/zapret-discord-youtube"),new("asterlike","Asterlike · Universal","Asterlike/zapret2UI"),new("noob","TheFirstNoob · Standard","TheFirstNoob/Zapret-2-GUI"),new("split","Split · Базовая","Встроенная стратегия")})Presets.Add(preset);}
     private async Task SimulateConnection(){VpnTransition=true;await Task.Delay(650);Connected=!Connected;VpnTransition=false;Status=VpnStateTitle;Health="Демонстрационное состояние · сеть не изменяется";}

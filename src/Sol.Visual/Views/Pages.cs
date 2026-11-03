@@ -245,12 +245,13 @@ public sealed partial class MainWindow
         timer.Start();log.Refresh(Model.Events, query, component);
         _pageCleanup.Add(() => { active = false;timer.Stop();Model.Events.CollectionChanged -= handler; });
         var search = new TextBox { PlaceholderText = "Поиск в журнале" };Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, "Поиск в журнале");search.TextChanged += (_, _) => { query = search.Text;pending = true; };
-        var components = new ComboBox { ItemsSource = new[] { "Все", "Xray", "zapret", "Telegram" }, SelectedIndex = 0 };
+        var components = new ComboBox { ItemsSource = new[] { "Все", "mihomo", "zapret", "Telegram" }, SelectedIndex = 0 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(components, "Компонент журнала");
         components.SelectionChanged += (_, _) => { component = components.SelectedItem as string ?? "Все";pending = true; };
         var list = List(log, o => { var text = Text((string)o);text.FontSize = 13;text.FontFamily = new("Consolas");text.IsTextSelectionEnabled = true;text.MaxLines = 6;text.TextTrimming = TextTrimming.CharacterEllipsis;return text; }, 420);
         list.Name = "DiagnosticLogList";list.Height = 420;
         return Page("Диагностика", "Проверка соединения, сообщения компонентов и восстановление сети",
+            new Features.Diagnostics.EngineDiagnosticsView(_foundation.Model),
             Panel(Stack(Live(() => Model.Status, "SectionTitle"), Live(() => Model.Health, "Caption"), Actions(Command("Проверить HTTPS", Model.CheckCommand), Command("Сообщения компонентов", Model.ComponentDiagnosticsCommand)),
                 Button("Восстановить сеть", async () => { if (_preview) return;if (await ConfirmAsync("Восстановить сеть?", "SOL остановит сетевые компоненты и попробует восстановить системный прокси, TUN и изменённые TCP timestamps. Результат появится в журнале.")) Model.RecoverCommand.Execute(null); }))),
             Text("Журнал событий", "SectionTitle"), Row(search, components),
@@ -277,7 +278,7 @@ public sealed partial class MainWindow
             ServerPingSettingsPanel(), ProxyBehaviorSettings(), AutoBehaviorSettings(),
             Text("Подписки", "SectionTitle"), SubscriptionBehaviorSettings(),
             Text("Приложение", "SectionTitle"),
-            Panel(Row(Label("Демонстрационные данные", "Подписки, правила и настройки этого макета хранятся в памяти до перезапуска."), Command("Открыть папку", Model.OpenDataCommand))),
+            Panel(Row(Label("Демонстрационные данные", "Подписки, правила и остальные демонстрационные настройки хранятся в памяти. Настройки API и пинга сохраняются в обычном режиме запуска."), Command("Открыть папку", Model.OpenDataCommand))),
             Panel(Stack(Text("Работа в трее", "FieldTitle"), Text("Значок SOL в системном трее открывает окно и меню выхода. В этом проекте сетевые компоненты не запускаются.", "Caption"),
                 Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · Визуальный проект · WinUI 3", "Caption"));
     }

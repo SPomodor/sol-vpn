@@ -25,6 +25,11 @@ public sealed partial class MainWindow
             Model.SaveRulesYaml(yaml,yaml);
             if(Model.Rules.Count!=count||Model.Rules.Count(row=>!row.Enabled)!=disabled)throw new InvalidOperationException("Demo YAML roundtrip changed rows or disabled state.");
             await VerifyRulesListAsync();
+            var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            if (!PostCloseMessage(handle, 0x0010, 0, 0)) throw new InvalidOperationException("Could not request window close.");
+            await Task.Delay(150);
+            if (AppWindow.IsVisible) throw new InvalidOperationException("Window close did not hide SOL to tray.");
+            ShowWindow();
             foreach(var theme in new[]{ElementTheme.Light,ElementTheme.Dark})
             foreach(var width in new[]{1160,640,480})
             {
@@ -76,7 +81,7 @@ public sealed partial class MainWindow
                 Model.ApplyDisplayState("empty");RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-state-empty.png"),_root);
                 foreach(var item in profiles)Model.Profiles.Add(item);foreach(var item in subscriptions)Model.Subscriptions.Add(item);Model.Selected=selected;Model.ApplyDisplayState("default");
             }
-            File.WriteAllText(Path.Combine(directory,"result.txt"),"PASS: 8 pages, settings scroll, all tabs, 6 visible dialogs, YAML window and connected/loading/error/empty states in Light/Dark at 1160/640/480. Connect, favorites, rule toggle, YAML roundtrip and live empty feedback for rules/strategies verified. Rules list UI toggle, busy state, order refresh, model synchronization and unload subscriptions verified. Demo state only; no SOL backend.");
+            File.WriteAllText(Path.Combine(directory,"result.txt"),"PASS: 8 pages, settings scroll, all tabs, 6 visible dialogs, YAML window and connected/loading/error/empty states in Light/Dark at 1160/640/480. Connect, favorites, rule toggle, YAML roundtrip and live empty feedback for rules/strategies verified. Rules list UI toggle, busy state, order refresh, model synchronization and unload subscriptions verified. Demo network state only; real API diagnostics are not invoked by capture.");
         }
         catch(Exception error){File.WriteAllText(Path.Combine(directory,"result.txt"),error.ToString());}
         finally{_exiting=true;Close();Application.Current.Exit();}
@@ -87,6 +92,9 @@ public sealed partial class MainWindow
         for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
             foreach (var child in VisualElements<T>(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i))) yield return child;
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool PostCloseMessage(nint window, uint message, nuint wParam, nint lParam);
     private async Task CaptureAsync(string path, UIElement? surface = null)
     {
         await Task.Delay(350);_root.UpdateLayout();

@@ -1,0 +1,118 @@
+using System.Security.Cryptography;
+using System.Text;
+using Sol.Core.Settings;
+using Sol.Infrastructure.Settings;
+
+namespace Sol.Foundation.Tests;
+
+public sealed class PreferencesTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "Sol.Foundation.Tests", Guid.NewGuid().ToString("N"));
+    private ProtectedPreferencesStore Store => new(_directory);
+
+    [Fact]
+    public void SettingsSurviveNewStoreInstanceWithoutPlaintextSecrets()
+    {
+        var first = Store.Load();
+        var value = new UserPreferences { ControllerSecret = "private-api-token-123", PingTimeoutMs = 7000, PingMode = ServerPingMode.Mihomo };
+        var saved = Store.Save(value, first.Revision);
+        var loaded = Store.Load();
+        Assert.Equal(saved, loaded);
+        Assert.NotEqual(Guid.Empty, loaded.Revision);
+        Assert.DoesNotContain(value.ControllerSecret, Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(_directory, "preferences.dat"))));
+        Assert.DoesNotContain(value.ControllerSecret, value.ToString());
+        Assert.DoesNotContain(value.ControllerSecret, saved.ToString());
+    }
+
+    [Fact]
+    public void StaleWriterCannotReplaceCommittedSettings()
+    {
+        var stale = Store.Load();
+        var latest = Store.Save(new() { PingTimeoutMs = 6000 }, stale.Revision);
+        Assert.Throws<PreferencesConflictException>(() => Store.Save(new() { PingTimeoutMs = 8000 }, stale.Revision));
+        Assert.Equal(latest, Store.Load());
+    }
+
+    [Fact]
+    public void FailedValidationPreservesCurrentFile()
+    {
+        var saved = Store.Save(new(), Guid.Empty);
+        var before = File.ReadAllBytes(Path.Combine(_directory, "preferences.dat"));
+        Assert.Throws<ArgumentException>(() => Store.Save(new() { ControllerPort = 0 }, saved.Revision));
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(_directory, "preferences.dat")));
+    }
+
+    [Fact]
+    public void BackupContainsPreviousCommittedSettings()
+    {
+        var first = Store.Save(new() { PingTimeoutMs = 6000 }, Guid.Empty);
+        Store.Save(first.Value with { PingTimeoutMs = 8000 }, first.Revision);
+        var path = Path.Combine(_directory, "preferences.dat");
+        File.Copy(path + ".bak", path, overwrite: true);
+        Assert.Equal(first, Store.Load());
+    }
+
+    [Fact]
+    public void CorruptionIsNotSilentlyResetOrOverwritten()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "preferences.dat");
+        byte[] corrupt = [1, 2, 3, 4];
+        File.WriteAllBytes(path, corrupt);
+        Assert.Throws<CryptographicException>(() => Store.Load());
+        Assert.Throws<CryptographicException>(() => Store.Save(new(), Guid.Empty));
+        Assert.Equal(corrupt, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void MissingPrimaryWithBackupRequiresExplicitRecovery()
+    {
+        var first = Store.Save(new(), Guid.Empty);
+        Store.Save(new(), first.Revision);
+        File.Delete(Path.Combine(_directory, "preferences.dat"));
+        Assert.Throws<InvalidDataException>(() => Store.Load());
+        Assert.Throws<InvalidDataException>(() => Store.Save(new(), Guid.Empty));
+    }
+
+    [Fact]
+    public void UnknownSchemaCannotBeOverwritten()
+    {
+        Directory.CreateDirectory(_directory);
+        var data = ProtectedData.Protect("{\"SchemaVersion\":999}"u8.ToArray(), "SOL.preferences.v1"u8.ToArray(), DataProtectionScope.CurrentUser);
+        var path = Path.Combine(_directory, "preferences.dat");
+        File.WriteAllBytes(path, data);
+        Assert.Throws<InvalidDataException>(() => Store.Load());
+        Assert.Throws<InvalidDataException>(() => Store.Save(new(), Guid.Empty));
+        Assert.Equal(data, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void ConcurrentStoreDoesNotWriteWithoutLease()
+    {
+        var first = Store.Save(new(), Guid.Empty);
+        using var lease = new FileStream(Path.Combine(_directory, "preferences.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.Throws<IOException>(() => Store.Save(new(), first.Revision));
+    }
+
+    [Fact]
+    public void MemoryPreviewStoreUsesSameConflictSemantics()
+    {
+        var store = new MemoryPreferencesStore();
+        var first = store.Load();
+        var saved = store.Save(new(), first.Revision);
+        Assert.Throws<PreferencesConflictException>(() => store.Save(new(), first.Revision));
+        Assert.Equal(saved, store.Load());
+    }
+
+    [Theory]
+    [InlineData("file:///C:/secret")]
+    [InlineData("https://user:password@example.org")]
+    [InlineData("not-a-url")]
+    public void ProbeTargetRejectsUnsupportedSchemesAndCredentials(string url) =>
+        Assert.Throws<ArgumentException>(() => (new UserPreferences { PingUrl = url }).Validate());
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+    }
+}
