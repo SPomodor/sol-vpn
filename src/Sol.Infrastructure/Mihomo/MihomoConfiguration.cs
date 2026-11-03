@@ -1,0 +1,83 @@
+using System.Text.Json.Nodes;
+using Sol.Core.Profiles;
+using Sol.Core.Routing;
+
+namespace Sol.Infrastructure.Mihomo;
+
+public sealed record MihomoConfigurationOptions(int ControllerPort, int MixedPort, string Secret,
+    bool Tun = false, bool Global = false, bool PreferVpn = true, bool ZapretRunning = false)
+{
+    public override string ToString() => $"MihomoConfigurationOptions {{ ControllerPort = {ControllerPort}, MixedPort = {MixedPort}, Secret = [redacted] }}";
+}
+
+public static class MihomoConfiguration
+{
+    public static string Compose(IReadOnlyList<ProxyProfile> profiles, string selectedId, MihomoConfigurationOptions options,
+        IReadOnlyList<RouteRule>? rules = null, IReadOnlyList<DomainSet>? sets = null)
+    {
+        if (profiles.Count == 0 || !profiles.Any(p => p.Id == selectedId)) throw new InvalidOperationException("Выберите существующий сервер.");
+        if (options.ControllerPort is < 1 or > 65535 || options.MixedPort is < 1 or > 65535 ||
+            options.ControllerPort == options.MixedPort || options.Secret.Length < 32 || options.Secret.Any(char.IsControl))
+            throw new ArgumentException("Недопустимые порты или ключ ядра.");
+        var proxies = new JsonArray();
+        foreach (var profile in profiles)
+        {
+            var proxy = JsonNode.Parse(profile.Parameters.GetRawText())!.AsObject();
+            proxy["name"] = profile.EngineName;
+            proxies.Add(proxy);
+        }
+        var names = profiles.OrderBy(p => p.Id == selectedId ? 0 : 1).Select(p => (JsonNode?)JsonValue.Create(p.EngineName)).ToArray();
+        var routeLines = new List<string>();
+        if (!options.Global && rules is not null)
+        {
+            foreach (var rule in rules.Where(r => r.Enabled))
+            {
+                if (string.IsNullOrWhiteSpace(rule.Value) || rule.Value.Contains(',') || rule.Value.Any(char.IsControl))
+                    throw new InvalidOperationException("Условие правила содержит недопустимые символы.");
+                if (rule.Action == RouteAction.Zapret && rule.Kind is not (RouteKind.Domain or RouteKind.FullDomain or RouteKind.Geosite or RouteKind.CustomSet))
+                    throw new InvalidOperationException("ZAPRET поддерживает только доменные условия.");
+                var action = rule.Action switch
+                {
+                    RouteAction.Direct or RouteAction.Zapret => "DIRECT",
+                    RouteAction.Reject => "REJECT",
+                    RouteAction.Auto when !options.PreferVpn && options.ZapretRunning => "DIRECT",
+                    _ => "PROXY"
+                };
+                if (rule.Kind == RouteKind.CustomSet)
+                {
+                    var set = sets?.FirstOrDefault(s => s.Name == rule.Value) ?? throw new InvalidOperationException("Не найден пользовательский набор доменов.");
+                    foreach (var domain in set.Domains)
+                    {
+                        if (string.IsNullOrWhiteSpace(domain) || domain.Contains(',') || domain.Any(char.IsControl)) throw new InvalidOperationException("Недопустимый домен в наборе.");
+                        routeLines.Add($"DOMAIN-SUFFIX,{domain},{action}");
+                    }
+                }
+                else
+                {
+                    var kind = rule.Kind switch { RouteKind.Domain => "DOMAIN-SUFFIX", RouteKind.FullDomain => "DOMAIN", RouteKind.Keyword => "DOMAIN-KEYWORD",
+                        RouteKind.Ip => rule.Value.Contains(':') ? "IP-CIDR6" : "IP-CIDR", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS-NAME", _ => throw new InvalidOperationException("Неизвестный тип правила.") };
+                    routeLines.Add($"{kind},{rule.Value},{action}" + (rule.Kind == RouteKind.Ip ? ",no-resolve" : ""));
+                }
+            }
+        }
+        routeLines.Add("MATCH,PROXY");
+        var root = new JsonObject
+        {
+            ["mixed-port"] = options.MixedPort, ["bind-address"] = "127.0.0.1", ["allow-lan"] = false,
+            ["external-controller"] = $"127.0.0.1:{options.ControllerPort}", ["secret"] = options.Secret,
+            // Global UI mode means one catch-all policy; rule mode preserves the ordered overrides.
+            ["mode"] = "rule", ["log-level"] = "info", ["ipv6"] = false, ["find-process-mode"] = "strict",
+            ["proxies"] = proxies,
+            ["proxy-groups"] = new JsonArray(new JsonObject { ["name"] = "PROXY", ["type"] = "select", ["proxies"] = new JsonArray(names) }),
+            ["rules"] = new JsonArray(routeLines.Select(line => (JsonNode?)JsonValue.Create(line)).ToArray()),
+            ["profile"] = new JsonObject { ["store-selected"] = false, ["store-fake-ip"] = false },
+            ["tun"] = new JsonObject { ["enable"] = options.Tun, ["stack"] = "gvisor", ["device"] = "SOL-TUN", ["auto-route"] = true,
+                ["auto-detect-interface"] = true, ["strict-route"] = true, ["dns-hijack"] = new JsonArray("any:53", "tcp://any:53") },
+            ["dns"] = new JsonObject { ["enable"] = true, ["ipv6"] = false, ["enhanced-mode"] = "fake-ip", ["fake-ip-range"] = "198.18.0.1/16",
+                ["default-nameserver"] = new JsonArray("1.1.1.1", "9.9.9.9"),
+                ["proxy-server-nameserver"] = new JsonArray("https://1.1.1.1/dns-query"),
+                ["nameserver"] = new JsonArray("https://1.1.1.1/dns-query", "https://dns.google/dns-query") }
+        };
+        return root.ToJsonString();
+    }
+}

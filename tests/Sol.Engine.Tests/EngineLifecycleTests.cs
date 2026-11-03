@@ -86,6 +86,21 @@ public sealed class EngineLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task CompiledProfilesAndRulesAreAcceptedByRealMihomoWithoutSystemCapture()
+    {
+        var input = new Sol.Infrastructure.Profiles.ProxyImporter().Parse("socks5://127.0.0.1:1080#Isolated")[0];
+        var profile = new Sol.Core.Profiles.ProxyProfile("test", "local", input.Name, input.Parameters);
+        var port = FreePort();
+        var secret = new string('t', 64);
+        var configuration = MihomoConfiguration.Compose([profile], "test", new(port, FreePort(), secret),
+            [new("test", Sol.Core.Routing.RouteKind.Domain, "example.org", Sol.Core.Routing.RouteAction.Reject)]);
+        using var diagnostics = new MihomoDiagnostics();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        await engine.StartAsync(configuration, port, secret, default);
+        Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
+    }
+
+    [Fact]
     public async Task TamperedExecutableIsRejectedBeforeExecution()
     {
         Directory.CreateDirectory(_directory);

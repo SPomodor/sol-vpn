@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Sol.Core.Diagnostics;
 using Sol.Core.Engines;
 using Sol.Infrastructure.Windows;
@@ -20,7 +21,7 @@ public sealed class MihomoEngine : IMihomoEngine
     private Task? _stdout, _stderr;
     private volatile bool _expectedStop;
     private bool _disposed;
-    private string _secret = "";
+    private string[] _redactions = [];
     public EngineSnapshot Snapshot { get; private set; } = new(EnginePhase.Stopped);
     public event Action<EngineSnapshot>? Changed;
     public IReadOnlyList<string> RecentLogs { get { lock (_logs) return _logs.ToArray(); } }
@@ -59,7 +60,7 @@ public sealed class MihomoEngine : IMihomoEngine
     private async Task StartCoreAsync(string configuration, int controllerPort, string secret, CancellationToken cancellationToken)
     {
         Publish(new(EnginePhase.Starting));
-        _secret = secret;
+        _redactions = CollectSecrets(configuration, secret);
         lock (_logs) _logs.Clear();
         if (!File.Exists(_executable)) throw new InvalidOperationException("Ядро mihomo не установлено. Выполните Setup-Engines.ps1 и пересоберите SOL.");
         using (var file = File.OpenRead(_executable))
@@ -149,7 +150,7 @@ public sealed class MihomoEngine : IMihomoEngine
     {
         while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
         {
-            if (_secret.Length > 0) line = line.Replace(_secret, "[redacted]", StringComparison.Ordinal);
+            foreach (var secret in _redactions) line = line.Replace(secret, "[redacted]", StringComparison.Ordinal);
             if (line.Length > 2048) line = line[..2048];
             lock (_logs) { _logs.Enqueue(line); while (_logs.Count > 256) _logs.Dequeue(); }
         }
@@ -180,6 +181,25 @@ public sealed class MihomoEngine : IMihomoEngine
     {
         var path = Path.Combine(_directory, "config.json");
         if (File.Exists(path)) File.Delete(path);
+    }
+    private static string[] CollectSecrets(string configuration, string controllerSecret)
+    {
+        if (configuration.Length > 16 * 1024 * 1024) throw new InvalidOperationException("Слишком большая конфигурация ядра.");
+        using var document = JsonDocument.Parse(configuration, new() { MaxDepth = 32 });
+        var values = new HashSet<string>(StringComparer.Ordinal) { controllerSecret };
+        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "token", "username"];
+        void Visit(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (keys.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { Length: > 0 } value) values.Add(value);
+                    Visit(property.Value);
+                }
+            else if (element.ValueKind == JsonValueKind.Array) foreach (var item in element.EnumerateArray()) Visit(item);
+        }
+        Visit(document.RootElement);
+        return values.Where(value => value.Length > 0).OrderByDescending(value => value.Length).ToArray();
     }
     private void Publish(EngineSnapshot snapshot) { lock (_stateGate) { Snapshot = snapshot; Changed?.Invoke(snapshot); } }
     public async ValueTask DisposeAsync()
