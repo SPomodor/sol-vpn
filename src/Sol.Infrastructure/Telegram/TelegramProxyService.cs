@@ -21,7 +21,19 @@ namespace Sol.Infrastructure.Telegram;
 /// </summary>
 public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
 {
-    public Task<string> CheckAsync(bool media, CancellationToken cancellationToken) => BridgeSelfTestAsync(media ? -2 : 2, cancellationToken);
+    public async Task<string> CheckAsync(bool media, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var result = "Прокси выключен.";
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            result = await BridgeSelfTestAsync(media ? -2 : 2, deadline.Token).ConfigureAwait(false);
+            if (result.StartsWith("МОСТ OK", StringComparison.Ordinal) || !IsRunning || deadline.IsCancellationRequested) break;
+            if (attempt < 2) LogLine?.Invoke("[tg-proxy] Повтор проверки с учётом исключённых неисправных каналов.");
+        }
+        return result;
+    }
     private const int MaxUpstreamAttempts = 6;
 
     // Attempts held back from the first upstream step so the fallback always gets a turn (the direct
@@ -89,6 +101,17 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
     public event Action? StateChanged;
 
     private readonly CfProxyBalancer _balancer = new();
+    private readonly Func<int, bool, CancellationToken, Task<(TgWebSocket Ws, string? FrontId)?>>? _connectOverride;
+    public TelegramProxyService() { }
+    internal TelegramProxyService(Func<int, bool, CancellationToken, Task<(TgWebSocket Ws, string? FrontId)?>> connect, CfProxyBalancer balancer)
+    { _connectOverride = connect;_balancer = balancer; }
+    private string? _lastFailure;
+    private long _lastFailureAt;
+    private void Failure(string text)
+    {
+        _lastFailure = text;Volatile.Write(ref _lastFailureAt, Environment.TickCount64);
+        LogLine?.Invoke("[tg-proxy] " + text);
+    }
     private readonly DohResolver _doh = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -206,7 +229,10 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
             byte[] handshake = await ReadExactAsync(stream, TgProxyProto.HandshakeLen, handshakeTimeout.Token);
             var decoded = TgProxyProto.TryHandshake(handshake, _secret);
             if (decoded is null)
-                return; // wrong secret / not an MTProto client
+            {
+                Failure("Локальный клиент прислал неверный секрет или неподдерживаемое MTProto-рукопожатие. Обновите ссылку в Telegram.");
+                return;
+            }
 
             var (dc, isMedia, protoTag, prekeyIv) = decoded.Value;
 
@@ -241,7 +267,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
             byte[] relayInit = TgProxyProto.GenerateRelayInit(protoTag, dcIdx);
             ctx = TgProxyProto.BuildCryptoCtx(prekeyIv, _secret, relayInit);
 
-            var up = await ConnectUpstreamAsync(dcKey, isMedia, ct);
+            var up = await (_connectOverride?.Invoke(dcKey, isMedia, ct) ?? ConnectUpstreamAsync(dcKey, isMedia, ct));
             if (up is null)
                 return; // ConnectUpstreamAsync already logged the specific cause (DNS/TCP/TLS/upgrade)
             ws = up.Value.Ws;
@@ -256,6 +282,12 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
                 id, dcKey, LaneName(isMedia), up.Value.FrontId ?? TelegramText.Format("прямой IP")));
 
             var outcome = await BridgeAsync(stream, ws, ctx, splitter, dcKey, id, isMedia, ct);
+            if (up.Value.FrontId is null && outcome is BridgeOutcome.DeadFront or BridgeOutcome.FlakyDeath)
+            {
+                _balancer.MarkBad(dcKey, CfProxyBalancer.DirectKey, DirectFailCooldownMs);
+                _balancer.EndDirect(dcKey, DirectTicket.Known, ok: false);
+                Failure($"DC{dcKey}: прямой канал разрывается до устойчивой передачи; следующие подключения пойдут через резервные адреса.");
+            }
             if (up.Value.FrontId is { } frontId)
             {
                 if (outcome == BridgeOutcome.DeadFront)
@@ -276,7 +308,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
         }
         catch (OperationCanceledException) { /* shutting down */ }
         catch (EndOfStreamException) { /* client disconnected */ }
-        catch (IOException) { /* connection reset */ }
+        catch (IOException error) { Failure("Соединение моста сброшено: " + error.GetType().Name); }
         catch (Exception ex) { LogLine?.Invoke(TelegramText.Format("[tg-proxy] ошибка соединения: {0}", ex.Message)); }
         finally
         {
@@ -386,7 +418,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
         if (hit is not null) return hit;
 
         string summary = fails.Count == 0 ? TelegramText.Format("нет доступных адресов") : string.Join("; ", fails.Take(4));
-        LogLine?.Invoke(TelegramText.Format("[tg-proxy] DC{0}: не удалось подключиться к Telegram — {1}", dc, summary));
+        Failure(TelegramText.Format("DC{0}: не удалось подключиться к Telegram — {1}", dc, summary));
         return null;
     }
 
@@ -405,7 +437,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
     private static string StageText(WsResult r) => r.Stage switch
     {
         WsStage.Tcp => TelegramText.Format("TCP не открылся (таймаут / блок IP)"),
-        WsStage.Tls => TelegramText.Format("TLS оборван (DPI по SNI?)"),
+        WsStage.Tls => TelegramText.Format("TLS не установлен") + (r.Error is null ? "" : " (" + r.Error + ")"),
         WsStage.Upgrade => TelegramText.Format("WebSocket-ответ {0}, не 101", r.Status),
         _ => TelegramText.Format("ошибка"),
     };
@@ -506,6 +538,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
         LogLine?.Invoke(TelegramText.Format("[tg-proxy] ── тест моста, полоса «{0}» (loopback-клиент через реальный мост) ──",
             LaneName(dcIdx < 0)));
         using var cli = new TcpClient { NoDelay = true };
+        var startedAt = Environment.TickCount64;
         try
         {
             await cli.ConnectAsync(Host, Port, ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
@@ -566,7 +599,13 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
             LogLine?.Invoke("[tg-proxy] " + verdict);
             return verdict;
         }
-        catch (Exception ex) { return TelegramText.Format("тест моста: ошибка ") + ex.Message; }
+        catch (Exception ex)
+        {
+            var reason = Volatile.Read(ref _lastFailureAt) >= startedAt ? _lastFailure : null;
+            var result = "Тест моста не пройден: " + (reason ?? ex.GetType().Name + ". Подробности в журнале Telegram.");
+            LogLine?.Invoke("[tg-proxy] " + result);
+            return result;
+        }
     }
 
     /// <returns>How the bridge ended: <see cref="BridgeOutcome.DeadFront"/> (relayed nothing),
@@ -580,6 +619,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
         long lastActivity = Environment.TickCount64;
         long clientSpokeAt = 0; // TickCount64 of the first client→Telegram bytes (0 = client silent so far)
         int tgResponded = 0;    // set to 1 once Telegram sends ≥1 frame back
+        int upstreamClosed = 0;
         int clientClosed = 0;   // set to 1 when the CLIENT closes gracefully (r==0) — not an upstream drop
         bool deadFront = false; // client spoke but Telegram never answered → front upgraded but doesn't relay
         long startTick = Environment.TickCount64;
@@ -627,7 +667,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
                 while (true)
                 {
                     byte[]? data = await ws.RecvAsync(ct);
-                    if (data is null) { EndedBy(TelegramText.Format("Telegram закрыл канал")); break; }
+                    if (data is null) { Volatile.Write(ref upstreamClosed, 1);EndedBy(TelegramText.Format("Telegram закрыл канал")); break; }
                     if (Interlocked.Exchange(ref tgResponded, 1) == 0)
                         LogDetail(TelegramText.Format("[tg-proxy] #{0} DC{1}: трафик пошёл", id, dc));
                     Volatile.Write(ref lastActivity, Environment.TickCount64);
@@ -638,7 +678,7 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
                 }
             }
             catch (OperationCanceledException) { /* the peer loop ended first — it owns the cause */ }
-            catch { EndedBy(TelegramText.Format("обрыв канала до Telegram")); }
+            catch { Volatile.Write(ref upstreamClosed, 1);EndedBy(TelegramText.Format("обрыв канала до Telegram")); }
             finally { linked.Cancel(); }
         }
 
@@ -714,9 +754,10 @@ public sealed class TelegramProxyService : Sol.Core.Diagnostics.ITelegramProxy
         // Stopping the proxy kills every bridge at once; without this guard those look exactly like an
         // upstream that drops connections instantly, and Stop would blacklist a pile of healthy fronts.
         if (stopping) return BridgeOutcome.Ok;
-        if (deadFront) return BridgeOutcome.DeadFront;
+        if (deadFront || !relayed && Volatile.Read(ref upstreamClosed) != 0 && Volatile.Read(ref clientClosed) == 0)
+            return BridgeOutcome.DeadFront;
         // Relayed, lived < FlakyDeathMs, and the CLIENT didn't close it → the upstream dropped it fast.
-        if (relayed && Volatile.Read(ref clientClosed) == 0 && lifeMs < FlakyDeathMs) return BridgeOutcome.FlakyDeath;
+        if (relayed && Volatile.Read(ref upstreamClosed) != 0 && Volatile.Read(ref clientClosed) == 0 && lifeMs < FlakyDeathMs) return BridgeOutcome.FlakyDeath;
         return BridgeOutcome.Ok;
     }
 

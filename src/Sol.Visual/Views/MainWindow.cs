@@ -215,11 +215,8 @@ public sealed partial class MainWindow : Window
             feedback.Message = Model.Message;
             feedback.IsOpen = !string.IsNullOrWhiteSpace(Model.Message) && Model.Message != "Визуальный проект · демонстрационные данные" && !(Model.VpnHasError && _currentPage == "home");
         });
-        var demoNote = Text(_foundation.IsDemo
-            ? "Демонстрационный режим · изменения действуют до перезапуска"
-            : "mihomo · данные сохраняются в профиле Windows", "Caption");
-        demoNote.Margin = new(0, 8, 0, 0);body.Children.Add(feedback);
-        body.Children.Add(demoNote);
+        body.Children.Add(feedback);
+        if (_foundation.IsDemo) body.Children.Add(Text("Демонстрационный режим · изменения действуют до перезапуска", "Caption"));
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         void LayoutHeader()
         {
@@ -278,7 +275,11 @@ public sealed partial class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);
         var syncing = false;
         toggle.Toggled += (_, _) => { if (!syncing && command.CanExecute(null) && !_preview) command.Execute(null); };
-        Watch(() => { syncing = true;toggle.IsOn = read();toggle.IsEnabled = !_preview && command.CanExecute(null);syncing = false; });return toggle;
+        void Sync() { syncing = true;toggle.IsOn = read();toggle.IsEnabled = !_preview && command.CanExecute(null);syncing = false; }
+        EventHandler changed = (_, _) => Sync();
+        command.CanExecuteChanged += changed;
+        _pageCleanup.Add(() => command.CanExecuteChanged -= changed);
+        Watch(Sync);return toggle;
     }
     private static Pivot Tabs(string[] names, string selected, Action<string> change)
     {

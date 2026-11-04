@@ -178,10 +178,25 @@ public sealed class ProfileTests : IDisposable
         var root = document.RootElement;
         Assert.Equal("127.0.0.1:17891", root.GetProperty("external-controller").GetString());
         Assert.False(root.GetProperty("tun").GetProperty("enable").GetBoolean());
-        Assert.Equal(new[] { "DOMAIN-SUFFIX,example.org,REJECT", "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve", "MATCH,PROXY" }, root.GetProperty("rules").EnumerateArray().Select(x => x.GetString()!).ToArray());
+        Assert.Equal(new[] { "DOMAIN-SUFFIX,example.org,REJECT", "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve", "MATCH,DIRECT" }, root.GetProperty("rules").EnumerateArray().Select(x => x.GetString()!).ToArray());
         using var global = JsonDocument.Parse(MihomoConfiguration.Compose([profile], "id", options with { Global = true }, rules));
         Assert.Single(global.RootElement.GetProperty("rules").EnumerateArray());
     }
 
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }
+
+    [Theory]
+    [InlineData(false, false, true, "DIRECT")]
+    [InlineData(true, false, true, "DIRECT")]
+    [InlineData(true, true, true, "PROXY")]
+    [InlineData(true, false, false, "PROXY")]
+    public void RuleModeUsesDirectFallbackAndHonorsAutoZapretPriority(bool tun, bool preferVpn, bool zapret, string expected)
+    {
+        var profile = Assert.Single(new ProxyImporter().Parse(Vless));
+        using var config = JsonDocument.Parse(MihomoConfiguration.Compose([new("one", "sub", profile.Name, profile.Parameters)], "one",
+            new(17891, 17890, new string('s', 64), tun, false, preferVpn, zapret), [new("auto", RouteKind.Domain, "example.org", RouteAction.Auto)]));
+        var rules = config.RootElement.GetProperty("rules").EnumerateArray().Select(value => value.GetString()).ToArray();
+        Assert.Equal(new[] { "DOMAIN-SUFFIX,example.org," + expected, "MATCH,DIRECT" }, rules);
+        Assert.True(config.RootElement.GetProperty("sniffer").GetProperty("enable").GetBoolean());
+    }
 }

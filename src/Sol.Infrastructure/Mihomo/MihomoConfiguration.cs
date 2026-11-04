@@ -67,7 +67,7 @@ public static class MihomoConfiguration
                 }
             }
         }
-        routeLines.Add("MATCH,PROXY");
+        routeLines.Add(options.Global ? "MATCH,PROXY" : "MATCH,DIRECT");
         var root = new JsonObject
         {
             ["mixed-port"] = options.MixedPort, ["bind-address"] = "127.0.0.1", ["allow-lan"] = false,
@@ -75,11 +75,16 @@ public static class MihomoConfiguration
             // Global UI mode means one catch-all policy; rule mode preserves the ordered overrides.
             ["mode"] = "rule", ["log-level"] = "info", ["ipv6"] = false, ["find-process-mode"] = "strict",
             ["geodata-mode"] = true,
+            ["sniffer"] = new JsonObject { ["enable"] = true, ["parse-pure-ip"] = true, ["force-dns-mapping"] = true,
+                ["override-destination"] = false, ["sniff"] = new JsonObject {
+                    ["HTTP"] = new JsonObject { ["ports"] = new JsonArray("80", "8080-8880") },
+                    ["TLS"] = new JsonObject { ["ports"] = new JsonArray("443", "8443") },
+                    ["QUIC"] = new JsonObject { ["ports"] = new JsonArray("443", "8443") } } },
             ["proxies"] = proxies,
             ["proxy-groups"] = new JsonArray(new JsonObject { ["name"] = "PROXY", ["type"] = "select", ["proxies"] = new JsonArray(names) }),
             ["rules"] = new JsonArray(routeLines.Select(line => (JsonNode?)JsonValue.Create(line)).ToArray()),
             ["profile"] = new JsonObject { ["store-selected"] = false, ["store-fake-ip"] = false },
-            ["tun"] = new JsonObject { ["enable"] = options.Tun, ["stack"] = "gvisor", ["device"] = "SOL-TUN", ["auto-route"] = true,
+            ["tun"] = new JsonObject { ["enable"] = options.Tun, ["stack"] = "gvisor", ["device"] = "SOL-TUN", ["mtu"] = 1500, ["auto-route"] = true,
                 ["auto-detect-interface"] = true, ["strict-route"] = true, ["dns-hijack"] = new JsonArray("any:53", "tcp://any:53") },
             ["dns"] = new JsonObject { ["enable"] = true, ["ipv6"] = false, ["enhanced-mode"] = "fake-ip", ["fake-ip-range"] = "198.18.0.1/16",
                 ["default-nameserver"] = new JsonArray("1.1.1.1", "9.9.9.9"),

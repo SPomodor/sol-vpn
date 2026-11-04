@@ -74,4 +74,21 @@ public class TelegramProxyTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("front.example")]
+    public async Task UpstreamThatUpgradesThenClosesBeforeResponseIsExcluded(string? front)
+    {
+        var balancer = new CfProxyBalancer();
+        using var service = new TelegramProxyService((_, _, _) =>
+            Task.FromResult<(TgWebSocket Ws, string? FrontId)?>( (TgWebSocket.OverStream(new MemoryStream()), front) ), balancer);
+        service.Configure(FreePort(), null);Assert.True(service.Start());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var result = await service.BridgeSelfTestAsync(2, timeout.Token);
+        Assert.DoesNotContain("МОСТ OK", result);
+        for (var i = 0; i < 100 && !balancer.IsCooling(2, front ?? CfProxyBalancer.DirectKey); i++) await Task.Delay(10);
+        Assert.True(balancer.IsCooling(2, front ?? CfProxyBalancer.DirectKey));
+        if (front is null) Assert.Equal(DirectTicket.Skip, balancer.TryBeginDirect(2));
+    }
 }

@@ -235,7 +235,8 @@ public sealed partial class MainWindow
                 Row(TelegramPortInput(), Command("Применить порт", Model.ApplyTelegramPortCommand)), Row(secret, reveal),
                 Actions(Command("Открыть в Telegram", Model.OpenTelegramCommand, accent: true), Command("Копировать ссылку", Model.CopyTelegramCommand)))),
             Panel(Stack(Text("Проверка соединения", "SectionTitle"), Row(Stack(Text("Переписка"), Live(() => Model.TelegramChatResult, "Caption")), Command("Проверить переписку", Model.CheckTelegramChatCommand)),
-                Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)))),
+                Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)),
+                Actions(Command("Копировать диагностику", Model.CopyTelegramDiagnosticsCommand)))),
             Text("Проверки переписки и медиа выполняются отдельно и показываются отдельными строками результата. Прокси использует прямые и резервные пути и не зависит от VPN и zapret2.", "Caption"));
     }
     private FrameworkElement Diagnostics()

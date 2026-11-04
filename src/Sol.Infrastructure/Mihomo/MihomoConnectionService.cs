@@ -77,9 +77,19 @@ public sealed class MihomoConnectionService : IConnectionService
         _request = request;
         try
         {
-            await _engine.StartAsync(configuration, access.Port, access.Secret, cancellationToken).ConfigureAwait(false);
-            await _control.VerifyListenersAsync(access.Port, access.Secret, preferences.MixedPort, request.Capture == CaptureMode.Tun, cancellationToken).ConfigureAwait(false);
+            // Bring the controller and selected outbound up before Windows starts capturing traffic.
+            var startupConfiguration = request.Capture == CaptureMode.Tun
+                ? MihomoConfiguration.Compose(request.Profiles, request.SelectedId,
+                    new(access.Port, preferences.MixedPort, access.Secret, false, request.Global, request.PreferVpn, request.ZapretRunning), request.Rules, request.DomainSets)
+                : configuration;
+            await _engine.StartAsync(startupConfiguration, access.Port, access.Secret, cancellationToken).ConfigureAwait(false);
+            await _control.VerifyListenersAsync(access.Port, access.Secret, preferences.MixedPort, false, cancellationToken).ConfigureAwait(false);
             await _control.SelectAsync(access.Port, access.Secret, request.Profiles.First(p => p.Id == request.SelectedId).EngineName, cancellationToken).ConfigureAwait(false);
+            if (request.Capture == CaptureMode.Tun)
+            {
+                await _control.SetTunAsync(access.Port, access.Secret, true, cancellationToken).ConfigureAwait(false);
+                await _control.VerifyListenersAsync(access.Port, access.Secret, preferences.MixedPort, true, cancellationToken).ConfigureAwait(false);
+            }
             if (request.Capture == CaptureMode.SystemProxy) _proxy.Acquire(preferences.MixedPort, allowProxyReplacement);
             _request = request;
             var selected = request.Profiles.First(p => p.Id == request.SelectedId);
@@ -87,10 +97,13 @@ public sealed class MihomoConnectionService : IConnectionService
         }
         catch (Exception error)
         {
+            var nativeError = _engine.RecentLogs.LastOrDefault(line => line.Contains("level=error", StringComparison.Ordinal) &&
+                (line.Contains("TUN", StringComparison.OrdinalIgnoreCase) || line.Contains("Mixed", StringComparison.OrdinalIgnoreCase)));
             string? recoveryError = null;
             try { await DisconnectCoreAsync().ConfigureAwait(false); }
             catch { recoveryError = " Проверьте восстановление сети в диагностике."; }
-            Publish(new(ConnectionPhase.Faulted, Error: PublicError(error) + recoveryError));
+            Publish(new(ConnectionPhase.Faulted, Error: PublicError(error) +
+                (nativeError is null ? "" : " " + nativeError[..Math.Min(nativeError.Length, 512)]) + recoveryError));
             throw new InvalidOperationException(Snapshot.Error);
         }
     }

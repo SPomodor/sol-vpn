@@ -191,4 +191,56 @@ public sealed class EngineLifecycleTests : IDisposable
         Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
         await engine.StopAsync();
     }
+
+    [Fact]
+    public async Task RealCoreSniffsDomainOnIpConnectionAndUsesDirectForUnmatchedTraffic()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));var token = deadline.Token;
+        var targetPort = 8181;
+        TcpListener targetListener;
+        while (true)
+        {
+            targetListener = new TcpListener(IPAddress.Loopback, targetPort);
+            try { targetListener.Start();break; }
+            catch (SocketException) { targetListener.Stop();if (++targetPort > 8281) throw; }
+        }
+        using var target = targetListener;
+        var accepted = 0;
+        var serve = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    using var client = await target.AcceptTcpClientAsync(token);Interlocked.Increment(ref accepted);
+                    var received = await client.GetStream().ReadAsync(new byte[4096], token);if (received == 0) continue;
+                    await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"), token);
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+        var proxy = new Sol.Core.Profiles.ProxyProfile("one", "sub", "Unavailable VPN", JsonSerializer.SerializeToElement(new { type = "socks5", server = "127.0.0.1", port = 9 }));
+        var controller = FreePort();var mixed = FreePort();while (mixed == controller) mixed = FreePort();var secret = new string('s', 64);
+        var config = MihomoConfiguration.Compose([proxy], proxy.Id, new(controller, mixed, secret),
+            [new("deny", Sol.Core.Routing.RouteKind.FullDomain, "blocked.example", Sol.Core.Routing.RouteAction.Reject)]);
+        using var diagnostics = new MihomoDiagnostics();await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        await engine.StartAsync(config, controller, secret, token);
+        async Task<string?> Request(string host)
+        {
+            using var client = new TcpClient();await client.ConnectAsync(IPAddress.Loopback, mixed, token);var stream = client.GetStream();
+            await stream.WriteAsync(new byte[] { 5, 1, 0 }, token);await stream.ReadExactlyAsync(new byte[2], token);
+            await stream.WriteAsync(new byte[] { 5, 1, 0, 1, 127, 0, 0, 1, (byte)(targetPort >> 8), (byte)targetPort }, token);
+            await stream.ReadExactlyAsync(new byte[10], token);
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"), token);
+            using var reader = new StreamReader(stream);
+            try { return await reader.ReadLineAsync(token); } catch (IOException) { return null; }
+        }
+        try
+        {
+            Assert.Equal("HTTP/1.1 200 OK", await Request("allowed.example"));
+            Assert.Null(await Request("blocked.example"));
+            Assert.Equal(1, Volatile.Read(ref accepted));
+        }
+        finally { deadline.Cancel();await serve; }
+    }
 }

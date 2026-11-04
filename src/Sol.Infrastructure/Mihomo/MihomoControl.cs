@@ -36,7 +36,7 @@ public sealed class MihomoControl : IMihomoControl, IDisposable
     }
     public async Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(port, secret, HttpMethod.Patch, "/configs", new { tun = new { enable = enabled } }, 5000, cancellationToken);
+        using var response = await SendAsync(port, secret, HttpMethod.Patch, "/configs", new { tun = new { enable = enabled } }, 30000, cancellationToken);
     }
     public async Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken)
     {

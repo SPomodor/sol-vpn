@@ -15,6 +15,17 @@ public sealed partial class MainWindow
             if (Model.IsDemo || _foundation.Live is null || _foundation.StartupError is not null)
                 throw new InvalidOperationException("Live services were not initialized.");
             if (Model.Profiles.Count != 0) throw new InvalidOperationException("Live QA did not start with an isolated empty catalog.");
+            await CheckAsyncToggleAsync();
+            if (Environment.GetCommandLineArgs().Contains("--check-telegram"))
+            {
+                _foundation.Live.Telegram.Verbose = true;
+                Model.Page = "telegram";RefreshPage();
+                Model.ToggleTelegramCommand.Execute(null);await Model.ToggleTelegramCommand.Execution;
+                Model.CheckTelegramChatCommand.Execute(null);await Model.CheckTelegramChatCommand.Execution;
+                Model.CheckTelegramMediaCommand.Execute(null);await Model.CheckTelegramMediaCommand.Execution;
+                File.WriteAllText(Path.Combine(directory, "telegram-result.txt"), Model.TelegramChatResult + "\n" + Model.TelegramMediaResult + "\n" + string.Join('\n', Model.Events));
+                Model.ToggleTelegramCommand.Execute(null);await Model.ToggleTelegramCommand.Execution;
+            }
             await Model.ImportAsync("socks5://127.0.0.1:9#Local QA profile", "Local QA");
             await Task.Delay(100);
             var server = Model.Profiles.Single();
@@ -59,5 +70,19 @@ public sealed partial class MainWindow
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
+    }
+
+    private async Task CheckAsyncToggleAsync()
+    {
+        var enabled = false;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var command = Sol.Presentation.Command.FromAsync(async _ => { await release.Task;enabled = !enabled; }, error => throw error);
+        var toggle = Toggle("QA asynchronous toggle", () => enabled, command);
+        var previous = _pageHost.Content;_pageHost.Content = toggle;
+        toggle.IsOn = true;
+        if (toggle.IsEnabled) throw new InvalidOperationException("Async toggle was not disabled during its command.");
+        release.SetResult();await command.Execution;
+        if (!toggle.IsEnabled || !toggle.IsOn) throw new InvalidOperationException("Async toggle did not reactivate after its command without navigating.");
+        _pageHost.Content = previous;
     }
 }

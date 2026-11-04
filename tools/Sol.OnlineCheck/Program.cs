@@ -8,9 +8,9 @@ using Sol.Infrastructure.Zapret;
 using Sol.Infrastructure.Profiles;
 using Sol.Infrastructure.Mihomo;
 
-if (!args.Any(a => a is "--all" or "--telegram" or "--geo" or "--catalogs" or "--validate-profiles"))
+if (!args.Any(a => a is "--all" or "--telegram" or "--telegram-all-dcs" or "--geo" or "--catalogs" or "--validate-profiles" or "--inspect-routing"))
 {
-    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --geo | --catalogs | --validate-profiles [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
+    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --telegram-all-dcs | --geo | --catalogs | --validate-profiles | --inspect-routing [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
     return 0;
 }
 var directory = Path.GetFullPath(args.FirstOrDefault(a => a.StartsWith("--output="))?[9..]
@@ -35,6 +35,14 @@ async Task Check(string name, Func<Task<(bool Passed, object Detail)>> action)
 }
 bool Selected(string name) => args.Contains("--all") || args.Contains("--" + name);
 var tasks = new List<Task>();
+if (args.Contains("--inspect-routing")) tasks.Add(Check("routing-metadata", () =>
+{
+    var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");
+    var settings = new Sol.Infrastructure.Settings.ProtectedPreferencesStore(data).Load().Value;
+    var routes = new ProtectedRoutingStore(data).Load().Value;
+    return Task.FromResult<(bool, object)>((true, new { settings.AutoPreferVpn, settings.GlobalRouting,
+        Rules = routes.Rules.GroupBy(rule => new { rule.Kind, rule.Action, rule.Enabled }).Select(group => new { group.Key, Count = group.Count() }).ToArray() }));
+}));
 if (args.Contains("--validate-profiles")) tasks.Add(Check("validate-profiles", async () =>
 {
     var state = new ProtectedProfileCatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state")).Load().Value;
@@ -79,7 +87,7 @@ if (Selected("catalogs"))
         return (result.Accepted > 0, new { Source = source, result.Accepted, result.Added, result.Skipped, result.Commit, Total = catalog.Presets.Count });
     }));
 }
-if (Selected("telegram")) tasks.Add(Check("telegram", async () =>
+if (Selected("telegram") || args.Contains("--telegram-all-dcs")) tasks.Add(Check("telegram", async () =>
 {
     using var listener = new TcpListener(IPAddress.Loopback, 0);listener.Start();
     var port = ((IPEndPoint)listener.LocalEndpoint).Port;listener.Stop();
@@ -88,10 +96,13 @@ if (Selected("telegram")) tasks.Add(Check("telegram", async () =>
     if (!telegram.Start()) throw new InvalidOperationException("Could not start isolated loopback listener.");
     var chat = await telegram.CheckAsync(false, token);
     var media = await telegram.CheckAsync(true, token);
+    var additional = args.Contains("--telegram-all-dcs")
+        ? await Task.WhenAll(new[] { 1, 3, 4, 5, -1, -3, -4, -5 }.Select(async dc => new { Dc = dc, Result = await telegram.BridgeSelfTestAsync(dc, token) }))
+        : [];
     telegram.Stop();
     string[] captured;lock (logs) captured = logs.ToArray();
     await File.WriteAllLinesAsync(Path.Combine(directory, "telegram.log"), captured.Select(line => line.Replace(telegram.SecretHex, "[redacted]", StringComparison.OrdinalIgnoreCase)), token);
-    return (chat.StartsWith("МОСТ OK", StringComparison.Ordinal) && media.StartsWith("МОСТ OK", StringComparison.Ordinal), new { Chat = chat, Media = media });
+    return (chat.StartsWith("МОСТ OK", StringComparison.Ordinal) && media.StartsWith("МОСТ OK", StringComparison.Ordinal) && additional.All(row => row.Result.StartsWith("МОСТ OK", StringComparison.Ordinal)), new { Chat = chat, Media = media, Additional = additional });
 }));
 await Task.WhenAll(tasks);
 await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), JsonSerializer.Serialize(results.OrderBy(r => r.Name), new JsonSerializerOptions { WriteIndented = true }));

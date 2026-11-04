@@ -200,6 +200,9 @@ public sealed class PresentationTests : IDisposable
         telegram.Stop();
         model.CopyTelegramCommand.Execute(null);await model.CopyTelegramCommand.Execution;
         Assert.Equal(opened, copied);Assert.Equal(telegram.Port, preferences.TelegramPort);
+        model.Events.Add("[tg-proxy] test " + telegram.SecretHex);
+        model.CopyTelegramDiagnosticsCommand.Execute(null);await model.CopyTelegramDiagnosticsCommand.Execution;
+        Assert.NotNull(copied);Assert.DoesNotContain(telegram.SecretHex, copied);Assert.Contains("[секрет скрыт]", copied);
         using var client = new System.Net.Sockets.TcpClient();
         await client.ConnectAsync(System.Net.IPAddress.Loopback, telegram.Port);
         Assert.True(client.Connected);

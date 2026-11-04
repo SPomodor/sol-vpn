@@ -15,7 +15,7 @@ internal enum WsStage { Tcp, Tls, Upgrade, Ok }
 
 /// <summary>Outcome of <see cref="TgWebSocket.ConnectAsync"/>: the socket on success, else the phase
 /// that failed and (for an upgrade failure) the HTTP status that came back instead of 101.</summary>
-internal readonly record struct WsResult(TgWebSocket? Ws, WsStage Stage, int Status)
+internal readonly record struct WsResult(TgWebSocket? Ws, WsStage Stage, int Status, string? Error = null)
 {
     public bool Ok => Ws is not null;
 }
@@ -108,11 +108,11 @@ internal sealed class TgWebSocket : IDisposable
             tcp.Dispose();
             return new WsResult(null, WsStage.Upgrade, status);
         }
-        catch
+        catch (Exception error)
         {
             try { ssl?.Dispose(); } catch { /* ignore */ }
             tcp.Dispose();
-            return new WsResult(null, stage, 0);
+            return new WsResult(null, stage, 0, error.GetType().Name);
         }
     }
 

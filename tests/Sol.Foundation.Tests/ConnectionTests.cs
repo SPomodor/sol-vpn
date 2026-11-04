@@ -32,13 +32,14 @@ public sealed class ConnectionTests
     {
         public bool FailValidation;
         public int Starts, Stops;
+        public string? StartedConfiguration;
         public EngineSnapshot Snapshot { get; private set; } = new(EnginePhase.Stopped);
         public event Action<EngineSnapshot>? Changed;
         public IReadOnlyList<string> RecentLogs => [];
         public Task ValidateAsync(string configuration, string secret, CancellationToken token)
         { if (FailValidation) throw new InvalidOperationException("invalid configuration"); return Task.CompletedTask; }
         public Task StartAsync(string configuration, int port, string secret, CancellationToken token)
-        { Starts++; Snapshot = new(EnginePhase.Running); Changed?.Invoke(Snapshot); return Task.CompletedTask; }
+        { Starts++;StartedConfiguration = configuration; Snapshot = new(EnginePhase.Running); Changed?.Invoke(Snapshot); return Task.CompletedTask; }
         public Task StopAsync(CancellationToken token = default)
         { Stops++; Snapshot = new(EnginePhase.Stopped); Changed?.Invoke(Snapshot); return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -46,11 +47,13 @@ public sealed class ConnectionTests
     private sealed class Control : IMihomoControl
     {
         public bool RejectListeners;
-        public Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken token) =>
-            RejectListeners ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask;
+        public bool RejectTun;
+        public List<string> Calls = [];
+        public Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken token)
+        { Calls.Add("verify-" + tun);return RejectListeners || RejectTun && tun ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask; }
         public string? Selected;
-        public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Selected = name; return Task.CompletedTask; }
-        public Task SetTunAsync(int port, string secret, bool enabled, CancellationToken token) => Task.CompletedTask;
+        public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Calls.Add("select");Selected = name; return Task.CompletedTask; }
+        public Task SetTunAsync(int port, string secret, bool enabled, CancellationToken token) { Calls.Add("tun-" + enabled);return Task.CompletedTask; }
         public Task<int> DelayAsync(int port, string secret, string name, string url, int timeout, CancellationToken token) => Task.FromResult(1);
     }
     private sealed class Session(Action release) : IDisposable { public void Dispose() => release(); }
@@ -144,6 +147,26 @@ public sealed class ConnectionTests
         await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => false);
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(mode: CaptureMode.Tun), true, default));
         Assert.Equal(0, engine.Starts);
+        Assert.Equal(0, proxy.Writes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TunStartsOnlyAfterOutboundSelectionAndFailureStopsCapture(bool rejectTun)
+    {
+        var engine = new Engine();var proxy = new Proxy();var control = new Control { RejectTun = rejectTun };
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new()), () => new(), () => true, tunAvailable: () => true);
+        if (rejectTun)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(mode: CaptureMode.Tun), false, default));
+            Assert.Equal(ConnectionPhase.Faulted, connection.Snapshot.Phase);Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
+            Assert.Contains("tun-False", control.Calls);
+        }
+        else await connection.ConnectAsync(Request(mode: CaptureMode.Tun), false, default);
+        Assert.Equal(new[] { "verify-False", "select", "tun-True", "verify-True" }, control.Calls.Take(4));
+        using var config = JsonDocument.Parse(engine.StartedConfiguration!);
+        Assert.False(config.RootElement.GetProperty("tun").GetProperty("enable").GetBoolean());
         Assert.Equal(0, proxy.Writes);
     }
     [Fact]
