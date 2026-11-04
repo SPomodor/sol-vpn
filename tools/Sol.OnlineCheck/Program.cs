@@ -5,10 +5,12 @@ using System.Text.Json;
 using Sol.Infrastructure.Geo;
 using Sol.Infrastructure.Telegram;
 using Sol.Infrastructure.Zapret;
+using Sol.Infrastructure.Profiles;
+using Sol.Infrastructure.Mihomo;
 
-if (!args.Any(a => a is "--all" or "--telegram" or "--geo" or "--catalogs"))
+if (!args.Any(a => a is "--all" or "--telegram" or "--geo" or "--catalogs" or "--validate-profiles"))
 {
-    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --geo | --catalogs [--output=path]. No system capture or driver is started.");
+    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --geo | --catalogs | --validate-profiles [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
     return 0;
 }
 var directory = Path.GetFullPath(args.FirstOrDefault(a => a.StartsWith("--output="))?[9..]
@@ -33,6 +35,31 @@ async Task Check(string name, Func<Task<(bool Passed, object Detail)>> action)
 }
 bool Selected(string name) => args.Contains("--all") || args.Contains("--" + name);
 var tasks = new List<Task>();
+if (args.Contains("--validate-profiles")) tasks.Add(Check("validate-profiles", async () =>
+{
+    var state = new ProtectedProfileCatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state")).Load().Value;
+    using var diagnostics = new MihomoDiagnostics();
+    await using var engine = new MihomoEngine(Path.GetFullPath("artifacts/engines/mihomo/mihomo.exe"), Path.Combine(directory, "validation"), diagnostics);
+    int FreePort() { using var listener = new TcpListener(IPAddress.Loopback, 0);listener.Start();return ((IPEndPoint)listener.LocalEndpoint).Port; }
+    var controller = FreePort();var mixed = FreePort();while (mixed == controller) mixed = FreePort();
+    var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+    var config = MihomoConfiguration.Compose(state.Profiles, state.SelectedId ?? state.Profiles.First().Id, new(controller, mixed, secret));
+    try
+    {
+        await engine.ValidateAsync(config, secret, token);
+        await engine.StartAsync(config, controller, secret, token);
+        using var control = new MihomoControl();
+        await control.VerifyListenersAsync(controller, secret, mixed, false, token);
+        await engine.StopAsync(token);
+    }
+    catch
+    {
+        // Engine logs are credential-redacted; keep them local rather than printing user data.
+        await File.WriteAllLinesAsync(Path.Combine(directory, "validation.log"), engine.RecentLogs, token);
+        throw;
+    }
+    return (true, new { Profiles = state.Profiles.Length });
+}));
 if (Selected("geo")) tasks.Add(Check("geo", async () =>
 {
     using var geo = new GeoDataCatalog(Path.Combine(directory, "geo"));

@@ -155,7 +155,7 @@ public sealed partial class ShellViewModel : Observable, IDisposable
         PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is not (null or nameof(Connected) or nameof(VpnTransition) or nameof(IsAutoRunning) or nameof(ZapretEnabled) or nameof(AllowLiveConfiguration) or nameof(CatalogSourceProgress))) return;
-            foreach (var command in new[] { ConnectCommand, ReconnectCommand, ChooseCommand, CaptureCommand, RoutingCommand, RefreshCommand, ZapretCommand, AutoCheckCommand, GenerateStrategyCommand,
+            foreach (var command in new[] { ConnectCommand, ReconnectCommand, ChooseCommand, CaptureCommand, RoutingCommand, RefreshCommand, RefreshSubscriptionCommand, ZapretCommand, AutoCheckCommand, GenerateStrategyCommand,
                 ApplyAutoBestCommand, StopAutoCommand, LoadFlowsealCatalogCommand, LoadAsterlikeCatalogCommand, LoadNoobCatalogCommand, ClearZapretCatalogCommand, RestoreZapretCatalogCommand, ZapretProbeCommand }) command.Refresh();
         };
     }

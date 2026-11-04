@@ -15,6 +15,12 @@ public sealed class PresentationTests : IDisposable
     {
         public Task<SubscriptionContent> FetchAsync(Uri url, CancellationToken token) => throw new InvalidOperationException("Offline test source.");
     }
+    private sealed class RemoteSource : ISubscriptionSource
+    {
+        public int Calls;
+        public Task<SubscriptionContent> FetchAsync(Uri url, CancellationToken token)
+            => Task.FromResult(new SubscriptionContent("socks5://127.0.0.1:9#Server " + ++Calls, null, "Automatic title"));
+    }
     private sealed class Probe : ILatencyProbe
     {
         public Task ProbeAsync(IReadOnlyList<ProxyProfile> profiles, ServerPingMode mode, string url, int timeoutMs, IProgress<ProfileLatency> progress, CancellationToken token) => Task.CompletedTask;
@@ -135,4 +141,67 @@ public sealed class PresentationTests : IDisposable
     }
 
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }
+
+    [Fact]
+    public async Task PerSubscriptionRefreshCommandReusesCatalogIdentity()
+    {
+        var source = new RemoteSource();
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), source);
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync("https://example.org/private-token", "");
+        var original = Assert.Single(model.Subscriptions);var selected = profiles.State.SelectedId!;
+        await profiles.ToggleFavoriteAsync(selected);
+        for (var i = 0; i < 2; i++)
+        {
+            model.RefreshSubscriptionCommand.Execute(Assert.Single(model.Subscriptions));
+            await model.RefreshSubscriptionCommand.Execution;
+            Assert.Equal(original.Id, Assert.Single(model.Subscriptions).Id);Assert.Single(model.Profiles);
+        }
+        Assert.Equal(3, source.Calls);Assert.Equal(selected, profiles.State.SelectedId);Assert.Contains(selected, profiles.State.Favorites);
+    }
+
+    [Fact]
+    public async Task TunElevationHandoffDoesNotStartUnprivilegedConnection()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync("socks5://127.0.0.1:9#Test", "Local");model.IsTun = true;
+        var calls = 0;
+        model.RequestElevation = action => { Assert.Equal("vpn", action);calls++;return Task.FromResult(true); };
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.Equal(1, calls);Assert.False(model.Connected);Assert.False(model.IsBusy);
+        model.RequestElevation = _ => Task.FromResult(false);
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.True(model.Connected);
+    }
+
+    [Fact]
+    public async Task TelegramOpenAndCopyStartActualListenerBeforeSharingItsLink()
+    {
+        using var reserved = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);reserved.Start();
+        var port = ((System.Net.IPEndPoint)reserved.LocalEndpoint).Port;reserved.Stop();
+        var preferences = new Sol.Core.Settings.UserPreferences { TelegramPort = port };
+        using var telegram = new Sol.Infrastructure.Telegram.TelegramProxyService();telegram.Configure(port, null);
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        using var model = new ShellViewModel(false);
+        string? opened = null, copied = null;
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { },
+            () => preferences, value => preferences = value, telegram: telegram,
+            openUri: link => { Assert.True(telegram.IsRunning);opened = link;return Task.CompletedTask; },
+            copyText: link => { Assert.True(telegram.IsRunning);copied = link; });
+        model.OpenTelegramCommand.Execute(null);await model.OpenTelegramCommand.Execution;
+        Assert.True(model.TelegramProxyRunning);Assert.Equal(telegram.ProxyLink, opened);
+        Assert.Equal(telegram.SecretHex, preferences.TelegramSecret);
+        telegram.Stop();
+        model.CopyTelegramCommand.Execute(null);await model.CopyTelegramCommand.Execution;
+        Assert.Equal(opened, copied);Assert.Equal(telegram.Port, preferences.TelegramPort);
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, telegram.Port);
+        Assert.True(client.Connected);
+    }
 }

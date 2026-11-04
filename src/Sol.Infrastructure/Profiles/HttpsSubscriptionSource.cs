@@ -48,7 +48,7 @@ public sealed class HttpsSubscriptionSource : ISubscriptionSource, IDisposable
                     if (item is not null && long.TryParse(item[7..], out var seconds) && seconds is > 0 and < 253402300799)
                         expires = DateTimeOffset.FromUnixTimeSeconds(seconds);
                 }
-                return new(text, expires);
+                return new(text, expires, ReadTitle(response));
             }
             throw new InvalidOperationException("Слишком много перенаправлений подписки.");
         }
@@ -57,4 +57,18 @@ public sealed class HttpsSubscriptionSource : ISubscriptionSource, IDisposable
         catch (DecoderFallbackException) { throw new InvalidOperationException("Подписка имеет неподдерживаемую кодировку."); }
     }
     public void Dispose() => _client.Dispose();
+
+    private static string? ReadTitle(HttpResponseMessage response)
+    {
+        var title = response.Headers.TryGetValues("profile-title", out var values) ? values.FirstOrDefault() : null;
+        if (title?.StartsWith("base64:", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            try { title = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(title[7..])); }
+            catch (Exception error) when (error is FormatException or DecoderFallbackException) { title = null; }
+        }
+        title ??= response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"');
+        if (title is null) return null;
+        title = new string(title.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return title.Length == 0 ? null : title[..Math.Min(title.Length, 128)];
+    }
 }

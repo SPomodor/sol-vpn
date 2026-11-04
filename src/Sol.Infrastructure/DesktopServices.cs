@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Principal;
 using Sol.Core.Connections;
 using Sol.Core.Profiles;
 using Sol.Core.Routing;
@@ -42,8 +41,8 @@ public sealed class DesktopServices : IAsyncDisposable
         var runtimeDirectory = Path.Combine(dataDirectory, "runtime", process.Id.ToString());
         _engine = new(Path.Combine(binaryDirectory, "engines", "mihomo.exe"), runtimeDirectory, _diagnostics);
         Geo = new(Path.Combine(dataDirectory, "geo"));
-        Zapret = new Zapret.ZapretService(Path.Combine(binaryDirectory, "engines", "zapret2"), Path.Combine(dataDirectory, "zapret"), Geo, IsAdministrator);
-        Connection = new MihomoConnectionService(_engine, _control, proxy, preferences, IsAdministrator,
+        Zapret = new Zapret.ZapretService(Path.Combine(binaryDirectory, "engines", "zapret2"), Path.Combine(dataDirectory, "zapret"), Geo, ApplicationLauncher.IsElevated);
+        Connection = new MihomoConnectionService(_engine, _control, proxy, preferences, ApplicationLauncher.IsElevated,
             (request, token) => Geo.PrepareAsync(runtimeDirectory, request, token), () => NetworkSessionLease.Acquire(dataDirectory));
         Probe = new LatencyProbe(Path.Combine(binaryDirectory, "engines", "mihomo.exe"), dataDirectory, _diagnostics, _control, () => Connection.Controller);
         _updater = new(Profiles, preferences, text => Notice?.Invoke(text));
@@ -71,11 +70,6 @@ public sealed class DesktopServices : IAsyncDisposable
         catch (ArgumentException) { return false; }
         catch (InvalidOperationException) { return false; }
         catch (System.ComponentModel.Win32Exception) { return true; }
-    }
-    private static bool IsAdministrator()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
     public async ValueTask DisposeAsync()
     {

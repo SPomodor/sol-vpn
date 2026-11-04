@@ -23,6 +23,10 @@ public static class MihomoConfiguration
         foreach (var profile in profiles)
         {
             var proxy = JsonNode.Parse(profile.Parameters.GetRawText())!.AsObject();
+            // Older imports and some URI providers encode an absent optional short ID as "null".
+            if (proxy["reality-opts"] is JsonObject reality &&
+                (reality["short-id"] is null || string.Equals(reality["short-id"]?.ToString(), "null", StringComparison.OrdinalIgnoreCase)))
+                reality["short-id"] = "";
             proxy["name"] = profile.EngineName;
             proxies.Add(proxy);
         }

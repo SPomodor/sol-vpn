@@ -26,6 +26,8 @@ public sealed partial class ShellViewModel
     private IDomainDiscovery? _domains;
     public Guid RulesRevision => _ruleBook?.Revision ?? Guid.Empty;
     public bool IsReady => _demo || _catalog is not null;
+    public Func<string, Task<bool>>? RequestElevation { get; set; }
+    public Command RefreshSubscriptionCommand { get; private set; } = new(_ => { }, () => false);
 
     public void AttachLive(ProfileCatalog catalog, RuleBook rules, IConnectionService connection,
         ILatencyProbe probe, Action<Action> dispatch, Action<bool, bool> saveModes,
@@ -45,7 +47,11 @@ public sealed partial class ShellViewModel
         ConnectCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
             if (Connected) await connection.DisconnectAsync(_lifetime.Token);
-            else await connection.ConnectAsync(BuildRequest(), ConfirmProxyConflict(), _lifetime.Token);
+            else
+            {
+                if (IsTun && RequestElevation is not null && await RequestElevation("vpn")) return;
+                await connection.ConnectAsync(BuildRequest(), ConfirmProxyConflict(), _lifetime.Token);
+            }
         }), ReportError, () => !IsBusy);
         ReconnectCommand = Command.FromAsync(_ => RunLiveAsync(() => connection.ReconnectAsync(BuildRequest(), _lifetime.Token)), ReportError,
             () => Connected && CanConfigure);
@@ -70,9 +76,16 @@ public sealed partial class ShellViewModel
             { await catalog.ImportAsync(subscription.Url, subscription.Name, subscription.Id, _lifetime.Token);count++; }
             Notice($"Обновлено подписок: {count}");
         }), ReportError, () => CanConfigure);
+        RefreshSubscriptionCommand = Command.FromAsync(value => RunLiveAsync(async () =>
+        {
+            if (value is not SubscriptionInfo subscription || string.IsNullOrWhiteSpace(subscription.Url)) return;
+            await catalog.ImportAsync(subscription.Url, subscription.Name, subscription.Id, _lifetime.Token);
+            Notice("Подписка обновлена.");
+        }), ReportError, () => CanConfigure);
         CaptureCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             var tun = value?.ToString() == "tun";
+            if (tun && Connected && RequestElevation is not null && await RequestElevation("tun")) return;
             var previous = IsTun;
             _saveModes(tun, IsGlobal);
             IsTun = tun;

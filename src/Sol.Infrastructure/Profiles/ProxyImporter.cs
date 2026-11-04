@@ -78,7 +78,11 @@ public sealed class ProxyImporter : IProxyImporter
             foreach (var pair in mapping.Children)
             {
                 if (pair.Key is not YamlScalarNode { Value: { } key } || result.ContainsKey(key)) throw new InvalidOperationException("Повторяющийся или недопустимый ключ YAML.");
-                result[key] = ConvertYaml(pair.Value, depth + 1, ref budget);
+                // Identifiers and credentials are text, even when their YAML spelling is numeric.
+                result[key] = pair.Value is YamlScalarNode textScalar && key is
+                    ("short-id" or "uuid" or "password" or "username" or "public-key" or "private-key" or "preshared-key" or "token")
+                    ? JsonValue.Create(key == "short-id" && textScalar.Value is (null or "null" or "~") ? "" : textScalar.Value)
+                    : ConvertYaml(pair.Value, depth + 1, ref budget);
             }
             return result;
         }
@@ -157,7 +161,7 @@ public sealed class ProxyImporter : IProxyImporter
         result["skip-cert-verify"] = Q("allowInsecure", Q("insecure")) is "1" or "true";
         if (Q("security") == "reality")
         {
-            result["reality-opts"] = new JsonObject { ["public-key"] = Q("pbk"), ["short-id"] = Q("sid") };
+            result["reality-opts"] = new JsonObject { ["public-key"] = Q("pbk"), ["short-id"] = Q("sid") == "null" ? "" : Q("sid") };
             result["client-fingerprint"] = Q("fp", "chrome");
         }
         if (kind == "hysteria2" && Q("obfs").Length > 0)

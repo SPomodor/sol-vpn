@@ -32,14 +32,19 @@ public sealed class ProfileCatalog
                 throw new InvalidOperationException("Подписка была удалена во время обновления.");
             if (subscriptionId is not null && state.Subscriptions.First(s => s.Id == subscriptionId) != expected)
                 throw new InvalidOperationException("Подписка уже изменена другой операцией. Повторите обновление.");
-            var id = subscriptionId ?? Guid.NewGuid().ToString("N");
-            var profiles = imported.Select(p => new ProxyProfile(id + "-" + Fingerprint(p.Parameters), id, p.Name, p.Parameters.Clone()))
+            var id = subscriptionId ?? (remote ? state.Subscriptions.FirstOrDefault(s => s.Url == uri!.AbsoluteUri)?.Id : null)
+                ?? Guid.NewGuid().ToString("N");
+            var existingIds = state.Profiles.Where(p => p.SubscriptionId == id).GroupBy(p => Fingerprint(p.Parameters))
+                .ToDictionary(group => group.Key, group => group.OrderBy(p => p.Id == state.SelectedId ? 0 : 1).First().Id);
+            var profiles = imported.Select(p => new ProxyProfile(existingIds.GetValueOrDefault(Fingerprint(p.Parameters)) ?? id + "-" + Fingerprint(p.Parameters), id, p.Name, p.Parameters.Clone()))
                 .DistinctBy(p => p.Id).ToArray();
             var merged = state.Profiles.Where(p => p.SubscriptionId != id).Concat(profiles).ToArray();
             var ids = merged.Select(p => p.Id).ToHashSet();
             var old = state.Subscriptions.FirstOrDefault(s => s.Id == id);
-            var title = string.IsNullOrWhiteSpace(name) ? old?.Name ?? (remote ? uri!.IdnHost : "Локальный импорт") : name.Trim();
-            var subscription = new Subscription(id, title[..Math.Min(title.Length, 128)], remote ? input.Trim() : "", DateTimeOffset.UtcNow, content.ExpiresAt);
+            var automatic = string.IsNullOrWhiteSpace(name) || old is not null && name == old.Name &&
+                (old.AutomaticName || remote && old.Name == uri!.IdnHost);
+            var title = automatic ? content.Title ?? old?.Name ?? (remote ? uri!.IdnHost : "Локальный импорт") : name.Trim();
+            var subscription = new Subscription(id, title[..Math.Min(title.Length, 128)], remote ? uri!.AbsoluteUri : "", DateTimeOffset.UtcNow, content.ExpiresAt, automatic);
             await CommitAsync(state with { Profiles = merged,
                 Subscriptions = state.Subscriptions.Where(s => s.Id != id).Append(subscription).ToArray(),
                 Favorites = state.Favorites.Where(ids.Contains).ToArray(),
@@ -79,11 +84,13 @@ public sealed class ProfileCatalog
     private static string Fingerprint(JsonElement data)
     {
         // Sorted keys keep identities stable across YAML/JSON formatting and renames.
-        string Canonical(JsonElement element) => element.ValueKind switch
+        string Canonical(JsonElement element, string? key = null) => key == "short-id" &&
+            (element.ValueKind == JsonValueKind.Null || element.ValueKind == JsonValueKind.String && element.GetString() == "null")
+            ? "\"\"" : element.ValueKind switch
         {
             JsonValueKind.Object => "{" + string.Join(",", element.EnumerateObject().Where(p => p.Name != "name").OrderBy(p => p.Name, StringComparer.Ordinal)
-                .Select(p => JsonSerializer.Serialize(p.Name) + ":" + Canonical(p.Value))) + "}",
-            JsonValueKind.Array => "[" + string.Join(",", element.EnumerateArray().Select(Canonical)) + "]",
+                .Select(p => JsonSerializer.Serialize(p.Name) + ":" + Canonical(p.Value, p.Name))) + "}",
+            JsonValueKind.Array => "[" + string.Join(",", element.EnumerateArray().Select(value => Canonical(value))) + "]",
             _ => element.GetRawText()
         };
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(data))));

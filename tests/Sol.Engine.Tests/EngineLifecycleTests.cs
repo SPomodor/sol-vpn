@@ -168,4 +168,27 @@ public sealed class EngineLifecycleTests : IDisposable
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
     }
+
+    [Fact]
+    public async Task PersistedNullRealityShortIdStartsRealCoreWithoutSystemCapture()
+    {
+        // Reproduce the real subscription failure: an absent SID persisted as the text "null".
+        var key = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var parameters = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["type"] = "vless", ["server"] = "example.org", ["port"] = 443,
+            ["uuid"] = "11111111-1111-4111-8111-111111111111", ["tls"] = true, ["client-fingerprint"] = "chrome",
+            ["reality-opts"] = new Dictionary<string, string> { ["public-key"] = key, ["short-id"] = "null" }
+        });
+        var profile = new Sol.Core.Profiles.ProxyProfile("one", "sub", "Test", parameters);
+        var port = FreePort();var mixed = FreePort();while (mixed == port) mixed = FreePort();
+        var secret = new string('s', 64);
+        var config = MihomoConfiguration.Compose([profile], profile.Id, new(port, mixed, secret));
+        using var diagnostics = new MihomoDiagnostics();using var control = new MihomoControl();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        await engine.StartAsync(config, port, secret, default);
+        await control.VerifyListenersAsync(port, secret, mixed, false, default);
+        Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
+        await engine.StopAsync();
+    }
 }

@@ -18,17 +18,20 @@ public sealed partial class ShellViewModel
             var current = preferences();
             if (current.TelegramSecret != telegram.SecretHex) save(current with { TelegramSecret = telegram.SecretHex });
         }
+        void EnsureStarted()
+        {
+            if (telegram.IsRunning) return;
+            PersistSecret();
+            telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);
+            if (!telegram.Start()) throw new InvalidOperationException(telegram.StartError ?? "Не удалось запустить Telegram-прокси.");
+            try { save(preferences() with { TelegramPort = telegram.Port }); }
+            catch { telegram.Stop();throw; }
+            SyncTelegram();
+        }
         ToggleTelegramCommand = Command.FromAsync(_ =>
         {
             if (telegram.IsRunning) telegram.Stop();
-            else
-            {
-                PersistSecret();
-                telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);
-                if (!telegram.Start()) throw new InvalidOperationException(telegram.StartError ?? "Не удалось запустить Telegram-прокси.");
-                try { save(preferences() with { TelegramPort = telegram.Port }); }
-                catch { telegram.Stop();throw; }
-            }
+            else EnsureStarted();
             SyncTelegram();return Task.CompletedTask;
         }, ReportError);
         ApplyTelegramPortCommand = Command.FromAsync(_ =>
@@ -63,8 +66,8 @@ public sealed partial class ShellViewModel
             TelegramMediaResult = "Проверяем медиапуть MTProto…";
             TelegramMediaResult = await telegram.CheckAsync(true, _lifetime.Token);
         }, ReportError, () => telegram.IsRunning);
-        CopyTelegramCommand = copyText is null ? new(_ => { }, () => false) : Command.FromAsync(_ => { PersistSecret();copyText(telegram.ProxyLink);Notice("Ссылка Telegram скопирована.");return Task.CompletedTask; }, ReportError);
-        OpenTelegramCommand = openUri is null ? new(_ => { }, () => false) : Command.FromAsync(async _ => { PersistSecret();await openUri(telegram.ProxyLink); }, ReportError);
+        CopyTelegramCommand = copyText is null ? new(_ => { }, () => false) : Command.FromAsync(_ => { EnsureStarted();copyText(telegram.ProxyLink);Notice("Ссылка работающего Telegram-прокси скопирована.");return Task.CompletedTask; }, ReportError);
+        OpenTelegramCommand = openUri is null ? new(_ => { }, () => false) : Command.FromAsync(async _ => { EnsureStarted();await openUri(telegram.ProxyLink); }, ReportError);
         SyncTelegram();
     }
     private void SyncTelegram()

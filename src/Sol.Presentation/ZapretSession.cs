@@ -37,7 +37,11 @@ public sealed partial class ShellViewModel
         ZapretCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
             if (service.Snapshot.Running) await service.StopAsync();
-            else await service.StartAsync(BuildZapretRequest(), _lifetime.Token);
+            else
+            {
+                if (RequestElevation is not null && await RequestElevation("zapret")) return;
+                await service.StartAsync(BuildZapretRequest(), _lifetime.Token);
+            }
         }), ReportError, () => !IsBusy && !IsAutoRunning);
         FavoriteZapretCommand = Command.FromAsync(value =>
         {
@@ -166,6 +170,7 @@ public sealed partial class ShellViewModel
     private async Task RunAutoCheckAsync()
     {
         if (Connected) throw new InvalidOperationException("Для достоверного подбора отключите VPN SOL: проверка должна идти напрямую.");
+        if (RequestElevation is not null && await RequestElevation("auto-check")) return;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);_autoCancellation = cancellation;
         IsAutoRunning = true;Scores.Clear();_strategyResults = [];ZapretProbeRows.Clear();Changed(null);AutoReviewRequested?.Invoke();
         try

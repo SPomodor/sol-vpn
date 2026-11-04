@@ -11,7 +11,7 @@ public sealed record ImportedProxy(string Name, JsonElement Parameters)
 {
     public override string ToString() => "ImportedProxy { Parameters = [redacted] }";
 }
-public sealed record Subscription(string Id, string Name, string Url, DateTimeOffset UpdatedAt, DateTimeOffset? ExpiresAt)
+public sealed record Subscription(string Id, string Name, string Url, DateTimeOffset UpdatedAt, DateTimeOffset? ExpiresAt, bool AutomaticName = false)
 {
     public override string ToString() => $"Subscription {{ Id = {Id}, Url = [redacted] }}";
 }
@@ -43,7 +43,7 @@ public interface IProfileCatalogStore
     ProfileCatalogSnapshot Save(ProfileCatalogState value, Guid expectedRevision);
 }
 public interface IProxyImporter { IReadOnlyList<ImportedProxy> Parse(string content); }
-public sealed record SubscriptionContent(string Text, DateTimeOffset? ExpiresAt)
+public sealed record SubscriptionContent(string Text, DateTimeOffset? ExpiresAt, string? Title = null)
 {
     public override string ToString() => "SubscriptionContent { Text = [redacted] }";
 }

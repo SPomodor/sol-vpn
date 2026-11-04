@@ -52,8 +52,9 @@ public sealed partial class MainWindow : Window
                 (tun, global) => _foundation.Model.SavePreferences(_foundation.Model.Preferences with { UseTun = tun, GlobalRouting = global }),
                 () => _foundation.Model.Preferences, value => _foundation.Model.SavePreferences(value),
                 async () => { await Windows.System.Launcher.LaunchFolderPathAsync(_foundation.DataDirectory); }, live.StartBackground,
-                telegram: live.Telegram, openUri: async value => { await Windows.System.Launcher.LaunchUriAsync(new Uri(value)); },
+                telegram: live.Telegram, openUri: Sol.Infrastructure.Windows.ApplicationLauncher.OpenTelegramAsync,
                 copyText: value => Infrastructure.Clipboard.SetText(value), geo: live.Geo, domains: live.Domains, zapret: live.Zapret);
+            Model.RequestElevation = RequestElevationAsync;
             live.Notice += text => DispatcherQueue.TryEnqueue(() => Model.Notice(text));
         }
         if (_foundation.StartupError is { } startupError) Model.SetStartupError(startupError);
@@ -110,6 +111,7 @@ public sealed partial class MainWindow : Window
             var capture = args.FirstOrDefault(a => a.StartsWith("--capture="))?[10..];
             if (capture != null) { await CapturePreviewAsync(Path.GetFullPath(capture));return; }
             if (!preview) await Model.InitializeAsync();
+            if (!preview && !demo) await ResumeElevatedActionAsync(args);
             var dialogName=args.FirstOrDefault(arg=>arg.StartsWith("--dialog="))?[9..];
             if(dialogName!=null)await ShowDesignDialogAsync(dialogName);
         };

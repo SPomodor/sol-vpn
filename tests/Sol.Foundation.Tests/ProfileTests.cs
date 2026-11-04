@@ -21,6 +21,78 @@ public sealed class ProfileTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(send(request));
     }
 
+    [Theory]
+    [InlineData("000001", "000001")]
+    [InlineData("null", "")]
+    [InlineData("~", "")]
+    public void YamlRealityIdsPreserveTextAndAbsentValues(string input, string expected)
+    {
+        var proxy = Assert.Single(new ProxyImporter().Parse($"proxies:\n- type: vless\n  server: example.org\n  port: 443\n  password: 'null'\n  reality-opts:\n    short-id: {input}\n"));
+        Assert.Equal(expected, proxy.Parameters.GetProperty("reality-opts").GetProperty("short-id").GetString());
+        Assert.Equal("null", proxy.Parameters.GetProperty("password").GetString());
+    }
+
+    [Fact]
+    public async Task SubscriptionTitleRefreshAndRepeatedImportKeepOneIdentity()
+    {
+        var title = "Моя подписка 🚀";
+        using var source = new HttpsSubscriptionSource(new Handler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Vless) };
+            response.Headers.Add("profile-title", "base64:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(title)));
+            return response;
+        }));
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), source);
+        const string url = "https://example.org/sub/private-token";
+        await catalog.ImportAsync(url, "", null, default);
+        var original = Assert.Single(catalog.State.Subscriptions);
+        Assert.Equal(title, original.Name);Assert.True(original.AutomaticName);
+        var selected = catalog.State.SelectedId!;await catalog.ToggleFavoriteAsync(selected);
+        title = "Новое имя";
+        await catalog.ImportAsync(url, original.Name, original.Id, default);
+        Assert.Equal(title, Assert.Single(catalog.State.Subscriptions).Name);
+        await Task.WhenAll(catalog.ImportAsync(url, "", null, default), catalog.ImportAsync(url, "", null, default));
+        Assert.Equal(original.Id, Assert.Single(catalog.State.Subscriptions).Id);
+        Assert.Single(catalog.State.Profiles);Assert.Equal(selected, catalog.State.SelectedId);Assert.Contains(selected, catalog.State.Favorites);
+        await catalog.ImportAsync(url, "Своё имя", original.Id, default);
+        title = "Ещё новое имя";
+        await catalog.ImportAsync(url, "Своё имя", original.Id, default);
+        Assert.Equal("Своё имя", Assert.Single(catalog.State.Subscriptions).Name);
+    }
+
+    [Fact]
+    public async Task BrokenEncodedTitleUsesFilenameWithoutBreakingSubscription()
+    {
+        using var source = new HttpsSubscriptionSource(new Handler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Vless) };
+            response.Headers.Add("profile-title", "base64:broken!");
+            response.Content.Headers.ContentDisposition = new("attachment") { FileNameStar = "Subscription" };
+            return response;
+        }));
+        var result = await source.FetchAsync(new Uri("https://example.org/sub"), default);
+        Assert.Equal("Subscription", result.Title);Assert.Equal(Vless, result.Text);
+    }
+
+    [Fact]
+    public async Task RepairingLegacyNullShortIdPreservesExistingIdentityAndFavorite()
+    {
+        var uri = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=reality&pbk=test&sid=null#Test";
+        var importer = new ProxyImporter();
+        var imported = Assert.Single(importer.Parse(uri));
+        var parameters = System.Text.Json.Nodes.JsonNode.Parse(imported.Parameters.GetRawText())!;
+        parameters["reality-opts"]!["short-id"] = "null";
+        var store = new ProtectedProfileCatalogStore(_directory);
+        store.Save(new() { Subscriptions = [new("sub", "Test", "", DateTimeOffset.UtcNow, null)],
+            Profiles = [new("legacy-id", "sub", "Test", JsonSerializer.SerializeToElement(parameters))],
+            Favorites = ["legacy-id"], SelectedId = "legacy-id" }, store.Load().Revision);
+        var catalog = new ProfileCatalog(store, importer, new Source());
+        await catalog.ImportAsync(uri, "Test", "sub", default);
+        Assert.Equal("legacy-id", Assert.Single(catalog.State.Profiles).Id);
+        Assert.Equal("legacy-id", catalog.State.SelectedId);Assert.Contains("legacy-id", catalog.State.Favorites);
+        Assert.Equal("", catalog.State.Profiles[0].Parameters.GetProperty("reality-opts").GetProperty("short-id").GetString());
+    }
+
     [Fact]
     public void ImportsTlsWebsocketAndBase64Lists()
     {

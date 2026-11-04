@@ -98,7 +98,7 @@ public sealed partial class MainWindow
             {
                 var sub = (SubscriptionInfo)o;
                 return Row(Label(sub.Name, $"{sub.ExpiryDescription}\n{sub.Count} серверов · Обновлено {sub.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm}"), Actions(
-                    Button("Обновить", () => { if (!_preview) _ = Model.ImportAsync(sub.Url, sub.Name); }),
+                    Command("Обновить", Model.RefreshSubscriptionCommand, sub),
                     Button("Изменить", () => _ = SubscriptionDialogAsync(sub)),
                     Button("Удалить", async () => { if (await ConfirmAsync("Удалить подписку?", "Её серверы будут удалены с этого устройства.")) Model.DeleteSubscriptionCommand.Execute(sub); })));
             });

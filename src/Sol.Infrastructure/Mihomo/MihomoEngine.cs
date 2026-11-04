@@ -115,7 +115,14 @@ public sealed class MihomoEngine : IMihomoEngine
             try { await validate.WaitForExitAsync(deadline.Token).ConfigureAwait(false); }
             finally { if (!validate.HasExited) { validate.Kill(entireProcessTree: true); await validate.WaitForExitAsync(); } }
             await Task.WhenAll(output, error);
-            if (validate.ExitCode != 0) throw new InvalidOperationException("mihomo отклонил конфигурацию. Проверьте журнал.");
+            if (validate.ExitCode != 0)
+            {
+                var detail = RecentLogs.LastOrDefault(line => line.Contains("level=error", StringComparison.Ordinal));
+                var marker = detail?.IndexOf("msg=", StringComparison.Ordinal) ?? -1;
+                detail = marker >= 0 ? detail![(marker + 4)..].Trim('"') : null;
+                throw new InvalidOperationException("mihomo отклонил конфигурацию." +
+                    (string.IsNullOrWhiteSpace(detail) ? " Проверьте журнал компонентов." : " " + detail[..Math.Min(detail.Length, 512)]));
+            }
         }
     }
 
