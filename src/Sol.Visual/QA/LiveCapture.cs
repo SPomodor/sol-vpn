@@ -35,6 +35,15 @@ public sealed partial class MainWindow
             if (Model.Rules.Count != 1 || Model.Rules[0].Enabled) throw new InvalidOperationException("Live YAML roundtrip changed disabled state.");
             Model.SaveDomainSet("QA domains", ["example.org"]);
             await Task.Delay(100);
+            if (Model.Presets.Count < 60) throw new InvalidOperationException("Bundled zapret catalogs were not attached.");
+            var strategy = Model.Presets.First();
+            Model.FavoriteZapretCommand.Execute(strategy.Id);await Model.FavoriteZapretCommand.Execution;
+            if (!Model.ZapretFavoriteIds.Contains(strategy.Id)) throw new InvalidOperationException("Strategy favorite was not projected.");
+            Model.SelectedZapretPreset = strategy;
+            if (!Model.CanEditStrategyArguments) throw new InvalidOperationException("Catalog arguments were not attached.");
+            Model.SaveStrategyArguments(Model.StrategyText);
+            if (!Model.SelectedZapretPreset.Id.StartsWith("generated.sol.")) throw new InvalidOperationException("Edited strategy was not saved as an independent copy.");
+            if (_foundation.Model.Preferences.ZapretPresetId != Model.SelectedZapretPreset.Id) throw new InvalidOperationException("Selected strategy was not persisted.");
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -46,7 +55,7 @@ public sealed partial class MainWindow
             }
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: live UI uses an isolated protected catalog; local import, favorite, rules, disabled YAML roundtrip and custom domains verified; 8 pages in both themes captured. No VPN connection, WinINet change, TUN or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: live UI uses isolated protected storage; local import, favorites, rules, disabled YAML roundtrip, custom domains, bundled zapret catalogs, strategy favorite and independent argument copy/selection persistence verified; 8 pages in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }

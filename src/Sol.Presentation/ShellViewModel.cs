@@ -4,7 +4,7 @@ using System.Collections.ObjectModel;
 using Sol.Presentation.Collections;
 namespace Sol.Presentation;
 
-// All actions mutate this in-memory design state; no network, database or OS settings.
+// Screen projections and commands. Live adapters are attached at the composition root; demo is explicit.
 public sealed partial class ShellViewModel : Observable, IDisposable
 {
     private bool _AllowLiveConfiguration = true; public bool AllowLiveConfiguration { get => _AllowLiveConfiguration;set { Set(ref _AllowLiveConfiguration, value);RefreshViews(); } }
@@ -144,8 +144,18 @@ public sealed partial class ShellViewModel : Observable, IDisposable
         if (!demo)
         {
             DisableUnavailableComponents();
-            ConnectCommand = RefreshCommand = DeleteSubscriptionCommand = ChooseCommand = new(_ => { }, () => false);
+            ConnectCommand = RefreshCommand = DeleteSubscriptionCommand = ChooseCommand = CaptureCommand = RoutingCommand = FavoriteCommand = FavoriteZapretCommand = new(_ => { }, () => false);
+            StrategyText = "";CanEditStrategyArguments = false;Health = "Сервисы не подключены";
+            ZapretOnlineStatus = "Каталоги не подключены";ZapretSettingsStatus = "Сервисы не подключены";
+            FlowsealSourceStatus = AsterlikeSourceStatus = NoobSourceStatus = "Источник не загружен";
+            ZapretTimestampHint = "";AutoBestLabel = "";TelegramChatResult = TelegramMediaResult = "Проверка не запускалась";
             Message = "";
         }
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is not (null or nameof(Connected) or nameof(VpnTransition) or nameof(IsAutoRunning) or nameof(ZapretEnabled) or nameof(AllowLiveConfiguration) or nameof(CatalogSourceProgress))) return;
+            foreach (var command in new[] { ConnectCommand, ChooseCommand, CaptureCommand, RoutingCommand, RefreshCommand, ZapretCommand, AutoCheckCommand, GenerateStrategyCommand,
+                ApplyAutoBestCommand, StopAutoCommand, LoadFlowsealCatalogCommand, LoadAsterlikeCatalogCommand, LoadNoobCatalogCommand, ClearZapretCatalogCommand, RestoreZapretCatalogCommand, ZapretProbeCommand }) command.Refresh();
+        };
     }
 }

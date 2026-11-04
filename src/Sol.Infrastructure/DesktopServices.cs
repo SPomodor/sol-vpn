@@ -20,6 +20,7 @@ public sealed class DesktopServices : IAsyncDisposable
     private readonly CancellationTokenSource _backgroundCancellation = new();
     private Task? _background;
     private int _disposed;
+    private readonly Func<UserPreferences> _preferences;
     public event Action<string>? Notice;
     public ProfileCatalog Profiles { get; }
     public RuleBook Routing { get; }
@@ -28,9 +29,11 @@ public sealed class DesktopServices : IAsyncDisposable
     public Geo.GeoDataCatalog Geo { get; }
     public Geo.DomainDiscovery Domains { get; } = new();
     public Telegram.TelegramProxyService Telegram { get; } = new();
+    public Sol.Core.Zapret.IZapretService Zapret { get; }
 
     public DesktopServices(string dataDirectory, string binaryDirectory, Func<UserPreferences> preferences)
     {
+        _preferences = preferences;
         Profiles = new(new ProtectedProfileCatalogStore(dataDirectory), new ProxyImporter(), _subscriptions);
         Routing = new(new ProtectedRoutingStore(dataDirectory), new RuleDocumentCodec());
         using var process = Process.GetCurrentProcess();
@@ -39,13 +42,29 @@ public sealed class DesktopServices : IAsyncDisposable
         var runtimeDirectory = Path.Combine(dataDirectory, "runtime", process.Id.ToString());
         _engine = new(Path.Combine(binaryDirectory, "engines", "mihomo.exe"), runtimeDirectory, _diagnostics);
         Geo = new(Path.Combine(dataDirectory, "geo"));
+        Zapret = new Zapret.ZapretService(Path.Combine(binaryDirectory, "engines", "zapret2"), Path.Combine(dataDirectory, "zapret"), Geo, IsAdministrator);
         Connection = new MihomoConnectionService(_engine, _control, proxy, preferences, IsAdministrator,
             (request, token) => Geo.PrepareAsync(runtimeDirectory, request, token));
         Probe = new LatencyProbe(Path.Combine(binaryDirectory, "engines", "mihomo.exe"), dataDirectory, _diagnostics, _control, () => Connection.Controller);
         _updater = new(Profiles, preferences, text => Notice?.Invoke(text));
         Telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);
     }
-    public void StartBackground() => _background ??= Task.Run(() => _updater.RunAsync(_backgroundCancellation.Token));
+    public void StartBackground()
+    {
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+        _background ??= Task.Run(RunBackgroundAsync);
+    }
+    private async Task RunBackgroundAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var token = _backgroundCancellation.Token;
+        do
+        {
+            await _updater.RefreshDueAsync(DateTimeOffset.UtcNow, token).ConfigureAwait(false);
+            await ((Zapret.ZapretService)Zapret).RefreshDueCatalogsAsync(_preferences(), token).ConfigureAwait(false);
+        }
+        while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
+    }
     private static bool IsAlive(ProxyOwner owner)
     {
         try { using var process = Process.GetProcessById(owner.ProcessId); return !process.HasExited && Math.Abs((process.StartTime.ToUniversalTime() - owner.StartedAt.UtcDateTime).TotalSeconds) < 1; }
@@ -72,7 +91,12 @@ public sealed class DesktopServices : IAsyncDisposable
         }
         finally
         {
-            try { Telegram.Dispose();Domains.Dispose();await Connection.DisposeAsync().ConfigureAwait(false); }
+            try
+            {
+                Telegram.Dispose();Domains.Dispose();
+                try { await Zapret.DisposeAsync().ConfigureAwait(false); }
+                finally { await Connection.DisposeAsync().ConfigureAwait(false); }
+            }
             finally
             {
                 try { await _engine.DisposeAsync().ConfigureAwait(false); }

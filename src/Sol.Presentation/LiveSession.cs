@@ -16,6 +16,8 @@ public sealed partial class ShellViewModel
     private Action<bool, bool>? _saveModes;
     private int _working;
     private Command? _applyRules;
+    private int _rulesVersion;
+    private bool _stableVpnConnected;
     private ILatencyProbe? _probe;
     private CancellationTokenSource? _pingCancellation;
     private Action? _startBackground;
@@ -29,13 +31,14 @@ public sealed partial class ShellViewModel
         ILatencyProbe probe, Action<Action> dispatch, Action<bool, bool> saveModes,
         Func<Sol.Core.Settings.UserPreferences>? preferences = null, Action<Sol.Core.Settings.UserPreferences>? savePreferences = null,
         Func<Task>? openFolder = null, Action? startBackground = null, ITelegramProxy? telegram = null,
-        Func<string, Task>? openUri = null, Action<string>? copyText = null, IGeoDataCatalog? geo = null, IDomainDiscovery? domains = null)
+        Func<string, Task>? openUri = null, Action<string>? copyText = null, IGeoDataCatalog? geo = null, IDomainDiscovery? domains = null,
+        Sol.Core.Zapret.IZapretService? zapret = null)
     {
         _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
         _startBackground = startBackground;
         _geo = geo;_domains = domains;
         void CatalogChanged() => Dispatch(SyncCatalog);
-        void RulesChanged() => Dispatch(() => { SyncRules();_applyRules?.Execute(null); });
+        void RulesChanged() => Dispatch(() => { SyncRules();RequestRulesApply(); });
         void ConnectionChanged(ConnectionSnapshot state) => Dispatch(() => SyncConnection(state));
         catalog.Changed += CatalogChanged;rules.Changed += RulesChanged;connection.Changed += ConnectionChanged;
         _liveCleanup.Add(() => { catalog.Changed -= CatalogChanged;rules.Changed -= RulesChanged;connection.Changed -= ConnectionChanged; });
@@ -81,10 +84,15 @@ public sealed partial class ShellViewModel
         }), ReportError, () => CanConfigure);
         _applyRules = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
-            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+            var applied = -1;
+            while (Connected && applied != _rulesVersion)
+            {
+                applied = _rulesVersion;
+                await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+            }
         }), ReportError);
         RecoverCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
-        { await connection.RestoreAsync(_lifetime.Token); Notice("Восстановление собственных настроек SOL завершено. Чужие изменения сохранены."); }), ReportError, () => !IsBusy);
+        { await connection.RestoreAsync(_lifetime.Token);if (_zapretService is not null) await _zapretService.RecoverAsync();Notice("Восстановление собственных настроек SOL завершено. Чужие изменения сохранены."); }), ReportError, () => !IsBusy && !IsAutoRunning);
         ComponentDiagnosticsCommand = new(_ =>
         {
             foreach (var line in connection.RecentLogs) Events.Insert(0, line);
@@ -103,7 +111,7 @@ public sealed partial class ShellViewModel
                 {
                     savePreferences(preferences() with { AllowLiveConfiguration = AllowLiveConfiguration, WarnProxyConflict = WarnProxyConflict,
                         AutoPreferVpn = AutoPreferVpn, AutoRefreshSubscriptions = AutoRefreshSubscriptions, SubscriptionRefreshMinutes = SubscriptionRefreshMinutes });
-                    if (args.PropertyName == nameof(AutoPreferVpn)) _applyRules?.Execute(null);
+                    if (args.PropertyName == nameof(AutoPreferVpn)) RequestRulesApply();
                 }
                 catch (Exception failure) { ReportError(failure); }
             };
@@ -116,6 +124,7 @@ public sealed partial class ShellViewModel
         ZapretOnlineStatus = "Каталоги ещё не загружены";ZapretSettingsStatus = "Компонент не настроен";
         AutoStatus = "Подбор не запущен";AutoBestLabel = "";ZapretProbeResult = "Проверки не запускались";
         TelegramChatResult = TelegramMediaResult = "Проверка не запускалась";
+        if (zapret is not null && preferences is not null && savePreferences is not null) AttachZapret(zapret, preferences, savePreferences);
         SyncCatalog();SyncRules();Changed(null);
     }
 
@@ -209,6 +218,11 @@ public sealed partial class ShellViewModel
         Status = VpnStateTitle;
         Health = Connected ? "Ядро готово · доступность сервера проверяется отдельно" : "Сетевой захват SOL отключён";
         if (state.Error is { } error) Notice(error);
+        if (state.Phase is ConnectionPhase.Connected or ConnectionPhase.Disconnected or ConnectionPhase.Faulted)
+        {
+            var previous = _stableVpnConnected;_stableVpnConnected = Connected;
+            if (previous != _stableVpnConnected && ZapretEnabled) RequestZapretRefresh();
+        }
         Changed(null);
     }
     private void DisableUnavailableComponents()
@@ -218,6 +232,7 @@ public sealed partial class ShellViewModel
             LoadFlowsealCatalogCommand = LoadAsterlikeCatalogCommand = LoadNoobCatalogCommand = ClearZapretCatalogCommand = RestoreZapretCatalogCommand =
             CheckTelegramChatCommand = CheckTelegramMediaCommand = ZapretProbeCommand = CheckCommand = ApplyTelegramPortCommand = CopyTelegramCommand = OpenTelegramCommand = unavailable;
     }
+    private void RequestRulesApply() { _rulesVersion++;_applyRules?.Execute(null); }
     public void ReportOperationError(Exception error) => ReportError(error);
     private static string ActionText(RouteAction action) => action switch { RouteAction.Proxy => "PROXY", RouteAction.Direct => "DIRECT", RouteAction.Zapret => "ZAPRET", RouteAction.Auto => "AUTO", _ => "BLOCK" };
     private static RouteKind CoreKind(RuleValueKind kind) => kind switch

@@ -158,7 +158,7 @@ public sealed partial class MainWindow
         {
             var scope = new ComboBox { ItemsSource = new[] { "YouTube + Discord", "YouTube", "Discord" }, SelectedIndex = Model.ScopeBoth ? 0 : Model.ScopeYouTube ? 1 : 2 };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(scope, "Сервисы для подбора стратегии");
-            scope.SelectionChanged += (_, _) => { if (scope.SelectedIndex == 0) Model.ScopeBoth = true;else if (scope.SelectedIndex == 1) Model.ScopeYouTube = true;else Model.ScopeDiscord = true; };
+            scope.SelectionChanged += (_, _) => { Model.ScopeBoth = scope.SelectedIndex == 0;Model.ScopeYouTube = scope.SelectedIndex == 1;Model.ScopeDiscord = scope.SelectedIndex == 2; };
             Watch(() => scope.IsEnabled = !Model.IsAutoRunning);
             var scopeRow = SelectionRow(Text("Сервисы для проверки"), scope);scopeRow.MinHeight = 32;
             var scopeSettings = Stack(scopeRow, Check("Быстрый режим", () => Model.FastStrategyCheck, v => Model.FastStrategyCheck = v));scopeSettings.Spacing = 2;
@@ -206,7 +206,7 @@ public sealed partial class MainWindow
         return Page("Обход DPI", "Стратегии zapret2 работают независимо от VPN", toggle, tabs,
             Input("Поиск стратегий", () => Model.ZapretSearch, v => Model.ZapretSearch = v),
             Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), Command("Проверить", Model.ZapretProbeCommand),
-                Button("Очистить список", async () => { if (await ConfirmAsync("Очистить список стратегий?", "Сохранённые варианты можно восстановить.")) Model.ClearZapretCatalogCommand.Execute(null); }), Command("Восстановить", Model.RestoreZapretCatalogCommand)),
+                Button("Очистить каталоги", async () => { if (await ConfirmAsync("Удалить загруженные каталоги?", "Встроенные и собственные стратегии сохранятся. Для возврата загруженных вариантов потребуется повторная загрузка источника.")) Model.ClearZapretCatalogCommand.Execute(null); }), Command("Перечитать", Model.RestoreZapretCatalogCommand)),
             LiveCollection(Model.ZapretPresetsView, () => $"Показано: {Model.ZapretPresetsView.Count} из {Model.Presets.Count} · {Model.ZapretSettingsStatus}", "Caption"), list,
             LiveCollection(Model.ZapretPresetsView, () => Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
             new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) },

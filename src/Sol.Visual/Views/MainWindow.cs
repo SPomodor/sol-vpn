@@ -53,7 +53,7 @@ public sealed partial class MainWindow : Window
                 () => _foundation.Model.Preferences, value => _foundation.Model.SavePreferences(value),
                 async () => { await Windows.System.Launcher.LaunchFolderPathAsync(_foundation.DataDirectory); }, live.StartBackground,
                 telegram: live.Telegram, openUri: async value => { await Windows.System.Launcher.LaunchUriAsync(new Uri(value)); },
-                copyText: value => Infrastructure.Clipboard.SetText(value), geo: live.Geo, domains: live.Domains);
+                copyText: value => Infrastructure.Clipboard.SetText(value), geo: live.Geo, domains: live.Domains, zapret: live.Zapret);
             live.Notice += text => DispatcherQueue.TryEnqueue(() => Model.Notice(text));
         }
         if (_foundation.StartupError is { } startupError) Model.SetStartupError(startupError);

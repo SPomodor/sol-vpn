@@ -48,11 +48,11 @@ public sealed partial class ShellViewModel : IRulesListModel
     public bool TelegramProxyRunning { get=>_telegram;set=>Set(ref _telegram,value); }
     public bool VpnTransition { get=>_transition;set=>Set(ref _transition,value); }
     public bool VpnHasError { get; set; }
-    public bool IsBusy=>VpnTransition || _working > 0;
+    public bool IsBusy=>VpnTransition || _working > 0 || _zapretService?.Snapshot.Transition == true;
     public bool IsTun { get=>_tun;set=>Set(ref _tun,value); }
     public bool IsProxy=>!IsTun;
     public bool IsGlobal { get=>_global;set=>Set(ref _global,value); }
-    public bool CanConfigure=>IsReady && !IsBusy && (!Connected || AllowLiveConfiguration);public bool CanEditRules=>CanConfigure;public bool CanEditZapret=>_demo && !IsBusy;
+    public bool CanConfigure=>IsReady && !IsBusy && !IsAutoRunning && (!Connected || AllowLiveConfiguration);public bool CanEditRules=>CanConfigure;public bool CanEditZapret=>(_demo || _zapretService is not null) && !IsBusy && !IsAutoRunning;
     public bool FavoritesOnly { get=>_favoritesOnly;set{Set(ref _favoritesOnly,value);RefreshViews();} }
     public bool ZapretFavoritesOnly { get=>_zapretFavoritesOnly;set{Set(ref _zapretFavoritesOnly,value);RefreshViews();} }
     public string VpnStateTitle=>VpnTransition?"Подключение…":Connected?"VPN подключён":VpnHasError?"Не удалось подключиться":"VPN отключён";
@@ -67,7 +67,7 @@ public sealed partial class ShellViewModel : IRulesListModel
     public string TelegramProxyEndpoint=>"127.0.0.1:"+(_telegramService?.Port.ToString() ?? TelegramPortInput);
     public bool IsServerFavorite(string id)=>_favorites.Contains(id);
     public string ServerPing(string id)=>_pings.GetValueOrDefault(id,"—");
-    public void Notice(string text){Message=text;Events.Insert(0,$"{DateTime.Now:HH:mm:ss}  {text}");}
+    public void Notice(string text){Message=text;AppendEvent($"{DateTime.Now:HH:mm:ss}  {text}");}
     private void RefreshViews(){ServersView?.Refresh();RulesView?.Refresh();ZapretPresetsView?.Refresh();AutoScoresView?.Refresh();}
     public void ApplyDisplayState(string state)
     {
@@ -105,7 +105,7 @@ public sealed partial class ShellViewModel : IRulesListModel
     public void SaveServerPingSettings(ServerPingMode mode,string url,int timeout){if(!Uri.TryCreate(url,UriKind.Absolute,out _))throw new InvalidOperationException("Введите URL.");PingMode=mode;PingUrl=url;PingTimeoutMs=timeout;}
     public Task ImportAsync(string url,string name){if(!_demo)return ImportLiveAsync(url,name,null);var id=Guid.NewGuid().ToString("N");Subscriptions.Add(new(id,string.IsNullOrWhiteSpace(name)?"Новая подписка":name,url,DateTimeOffset.Now,1,"Срок не указан"));Profiles.Add(new(id+"-1",id,"Новый демонстрационный сервер"));Message="Импортировано: 1 сервер (демонстрация)";return Task.CompletedTask;}
     public Task UpdateSubscriptionAsync(SubscriptionInfo old,string url,string name){if(!_demo)return ImportLiveAsync(url,name,old.Id);var index=Subscriptions.IndexOf(old);Subscriptions[index]=old with{Url=url,Name=string.IsNullOrWhiteSpace(name)?old.Name:name};Message="Подписка обновлена (демонстрация)";return Task.CompletedTask;}
-    public void SaveStrategyArguments(string text){StrategyText=text;Notice("Демонстрационные параметры сохранены");}
+    public void SaveStrategyArguments(string text){if(!_demo){SaveLiveStrategy(text);return;}StrategyText=text;Notice("Демонстрационные параметры сохранены");}
     public void SaveDomainSet(string name,string[] domains){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).SaveSet(name,domains);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);DomainSets.Add(new(name,domains));Changed(nameof(DomainSets));}
     public void DeleteDomainSet(string name){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).DeleteSet(name);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);}
     public SiteRule? GetEditableRule(string id)=>_ruleBook is not null ? EditableCoreRule(id) : _rules.GetValueOrDefault(id);

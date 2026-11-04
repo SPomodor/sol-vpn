@@ -11,12 +11,12 @@ public sealed partial class MainWindow
     private ContentDialog? _activeDialog;
     private async Task StrategyDialogAsync()
     {
-        var source = new DemoStrategySource(Model.StrategyText.Split('\n'));
-        var input = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 240, MaxHeight = 380, IsReadOnly = source == null,
+        var editable = Model.IsDemo || Model.CanEditStrategyArguments;
+        var input = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 240, MaxHeight = 380, IsReadOnly = !editable,
             Text = string.Join(Environment.NewLine, Model.StrategyText.Split('\n')) };
-        var error = Text(source == null ? "Встроенные аргументы формируются ядром. Для редактирования выберите стратегию каталога." : "Изменения сохраняются отдельной стратегией. Ввод текста не меняет работающий обход.", "Caption");
-        var dialog = Dialog("Параметры стратегии", Stack(input, error), "Сохранить и применить");
-        dialog.IsPrimaryButtonEnabled = source != null && !Model.IsBusy && !_preview;
+        var error = Text(!editable ? "Встроенные аргументы формируются ядром. Для редактирования выберите стратегию каталога." : "Изменения сохраняются отдельной стратегией. Ввод текста не меняет работающий обход.", "Caption");
+        var dialog = Dialog("Параметры стратегии", Stack(input, error), "Сохранить копию");
+        dialog.IsPrimaryButtonEnabled = editable && Model.CanEditZapret && !_preview;
         dialog.PrimaryButtonClick += (_, e) =>
         {
             try { Model.SaveStrategyArguments(input.Text); }

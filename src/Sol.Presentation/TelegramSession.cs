@@ -10,7 +10,7 @@ public sealed partial class ShellViewModel
     {
         _telegramService = telegram;
         void StateChanged() => Dispatch(SyncTelegram);
-        void Log(string text) => Dispatch(() => Events.Insert(0, text));
+        void Log(string text) => Dispatch(() => AppendEvent(text));
         telegram.StateChanged += StateChanged;telegram.LogLine += Log;
         _liveCleanup.Add(() => { telegram.StateChanged -= StateChanged;telegram.LogLine -= Log; });
         void PersistSecret()

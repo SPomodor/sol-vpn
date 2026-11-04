@@ -1,0 +1,216 @@
+{
+  "version": "6eb463a6",
+  "files": [
+    {
+      "file": "winws2.exe",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/winws2.exe",
+      "sha256": "eb9807972c15f05a00416b0549d766a71c9186f8101d406e3cc6c16278164d9e"
+    },
+    {
+      "file": "WinDivert.dll",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/WinDivert.dll",
+      "sha256": "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0"
+    },
+    {
+      "file": "WinDivert64.sys",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/WinDivert64.sys",
+      "sha256": "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"
+    },
+    {
+      "file": "cygwin1.dll",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/cygwin1.dll",
+      "sha256": "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b"
+    },
+    {
+      "file": "lua/zapret-lib.lua",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/lua/zapret-lib.lua",
+      "sha256": "cb21ddedd08fa78f87c091de33bdd7e5c0bd24adfff4868078f77197c5992137"
+    },
+    {
+      "file": "lua/zapret-antidpi.lua",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/lua/zapret-antidpi.lua",
+      "sha256": "31c9dd75b0bd55e98e5306293f2be81e9d2ecadcbbf9157394ff37dcff7dc85a"
+    },
+    {
+      "file": "lua/zapret-auto.lua",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/lua/zapret-auto.lua",
+      "sha256": "c2028f544134b0dec33f054ac54fe4f2315d969ba034601456f72017fd5f8528"
+    },
+    {
+      "file": "lua/zapret-obfs.lua",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/lua/zapret-obfs.lua",
+      "sha256": "e9581bfbca846630ada78193641d834e25abc11337ba85467d642c2d8c6fa47f"
+    },
+    {
+      "file": "preset2_example.cmd",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/preset2_example.cmd",
+      "sha256": "29de888e12a7b2429e56ac7291cc1d8409e1dd5d2fbe8a250a03805c95f98cd5"
+    },
+    {
+      "file": "files/list-youtube.txt",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/files/list-youtube.txt",
+      "sha256": "47ea8a9ca11eb9ad833e5f22d12e8857400880e8f555f45687230ce8ba57d299"
+    },
+    {
+      "file": "files/quic_initial_www_google_com.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/files/quic_initial_www_google_com.bin",
+      "sha256": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a"
+    },
+    {
+      "file": "windivert.filter/windivert_part.discord_media.txt",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/windivert.filter/windivert_part.discord_media.txt",
+      "sha256": "2f2deaf49ed68eb684258497134181753188f2b475161deb244488a53872b7c5"
+    },
+    {
+      "file": "windivert.filter/windivert_part.stun.txt",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/windivert.filter/windivert_part.stun.txt",
+      "sha256": "2a14f470b00cd9704003e0cade500086398f9222c858d9ae944bdeb89f520595"
+    },
+    {
+      "file": "windivert.filter/windivert_part.quic_initial_ietf.txt",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret-win-bundle/6eb463a6758fb48cd101bc55dfd057e6e9d98af1/zapret-winws/windivert.filter/windivert_part.quic_initial_ietf.txt",
+      "sha256": "f243ddc22758b9e04838211a3815e43fb3abe615e6be29e6a812ae4c72b392e0"
+    },
+    {
+      "file": "files/fake/tls_clienthello_www_google_com.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret2/a1adf7b868e65c8a77aab608c8bbd9ec8b30a256/files/fake/tls_clienthello_www_google_com.bin",
+      "sha256": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c"
+    },
+    {
+      "file": "files/fake/tls_clienthello_vk_com.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret2/a1adf7b868e65c8a77aab608c8bbd9ec8b30a256/files/fake/tls_clienthello_vk_com.bin",
+      "sha256": "d6d63c53bc0e1d97e913a43fc4db34f6558bb807228bf6100e3b6863f0720404"
+    },
+    {
+      "file": "files/fake/tls_clienthello_sberbank_ru.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret2/a1adf7b868e65c8a77aab608c8bbd9ec8b30a256/files/fake/tls_clienthello_sberbank_ru.bin",
+      "sha256": "d10110e695ec16cdbed292cfbba3e779b8f08acb92bfa1023ad56a8cccd3aae6"
+    },
+    {
+      "file": "files/fake/tls_clienthello_gosuslugi_ru.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret2/a1adf7b868e65c8a77aab608c8bbd9ec8b30a256/files/fake/tls_clienthello_gosuslugi_ru.bin",
+      "sha256": "ec581c9877ebc4b69e6cdab48f46e0f7b0eeb67c5fefe849f21525faa1ff4f74"
+    },
+    {
+      "file": "files/fake/quic_initial_vk_com.bin",
+      "url": "https://raw.githubusercontent.com/bol-van/zapret2/a1adf7b868e65c8a77aab608c8bbd9ec8b30a256/files/fake/quic_initial_vk_com.bin",
+      "sha256": "f86d488593a65132c10e7e5b5e02f32ff8e0862988b30bebc6a671c5380f3976"
+    },
+    {
+      "file": "lua/zapret-custom.lua",
+      "url": "https://raw.githubusercontent.com/TheFirstNoob/Zapret-2-GUI/86d163470d976bc4a1661a7e169efda79c8d92bb/lua/zapret-custom.lua",
+      "sha256": "c41147faad60febb1a4fc862765e60ea83a5299f59fe63e28eb6174756858e38"
+    },
+    {
+      "file": "lists/community/list-discord.txt",
+      "url": "https://raw.githubusercontent.com/TheFirstNoob/Zapret-2-GUI/86d163470d976bc4a1661a7e169efda79c8d92bb/lists/list-discord.txt",
+      "sha256": "a71cc87c4fa501527d22ec5c0159f8d5af55b3d14b168e011a7d5c5fa3f137cd"
+    },
+    {
+      "file": "lists/community/list-google.txt",
+      "url": "https://raw.githubusercontent.com/TheFirstNoob/Zapret-2-GUI/86d163470d976bc4a1661a7e169efda79c8d92bb/lists/list-google.txt",
+      "sha256": "6510ee14a0f5f041dc011b578d16b32ef3e2765683492eef74f6bafb23d439e5"
+    },
+    {
+      "file": "lists/community/list-general.txt",
+      "url": "https://raw.githubusercontent.com/TheFirstNoob/Zapret-2-GUI/86d163470d976bc4a1661a7e169efda79c8d92bb/lists/list-general.txt",
+      "sha256": "c64f44a430dd2bffc995a1ae01dcfc51bc588b70b60a1219aac2c8ca249cf9ad"
+    },
+    {
+      "file": "lists/community/list-exclude.txt",
+      "url": "https://raw.githubusercontent.com/TheFirstNoob/Zapret-2-GUI/86d163470d976bc4a1661a7e169efda79c8d92bb/lists/list-exclude.txt",
+      "sha256": "5156ce8d53b1ab0e45a66ce71e2abc80ba70a4b8d170284cfd4192759ae1efe6"
+    },
+    {
+      "file": "flowseal/bin/ACTIVE_DISCORD_UDP.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/ACTIVE_DISCORD_UDP.bin",
+      "sha256": "2fe18b3bd20807d36704d0b072092ee49ae84edca907a4420ab9a0f0f28fddcf"
+    },
+    {
+      "file": "flowseal/bin/quic_initial_www_google_com.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/quic_initial_www_google_com.bin",
+      "sha256": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a"
+    },
+    {
+      "file": "flowseal/bin/stun.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/stun.bin",
+      "sha256": "9cd5469309780ca56c0bd97266524a48c7ee529d02c3179cfecb20b260a59641"
+    },
+    {
+      "file": "flowseal/bin/stun2.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/stun2.bin",
+      "sha256": "b7c2497496039c541f7337ac8536813f0a1cf52363ab2faa5213b7816d458813"
+    },
+    {
+      "file": "flowseal/bin/tls_clienthello_4pda_to.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/tls_clienthello_4pda_to.bin",
+      "sha256": "eefeaf09dde8d69b1f176212541f63c68b314a33a335eced99a8a29f17254da8"
+    },
+    {
+      "file": "flowseal/bin/tls_clienthello_www_google_com.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/tls_clienthello_www_google_com.bin",
+      "sha256": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c"
+    },
+    {
+      "file": "flowseal/bin/tls_clienthello_www_sferum_ru.bin",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/bin/tls_clienthello_www_sferum_ru.bin",
+      "sha256": "e6dd8d724eecc6a7340bf64e2ebec81c60bc4e078c6f702b4b6ba9bf184180ad"
+    },
+    {
+      "file": "flowseal/lists/ipset-all.txt",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/lists/ipset-all.txt",
+      "sha256": "050887f9de1329575e7c6dcb22d634d44e36d7e9e4ebb2ed25242ac45c884d8d"
+    },
+    {
+      "file": "flowseal/lists/ipset-exclude-user.txt",
+      "sha256": "eb00831e4991e854b36478ec9465aa0811a8b492ac00f23d543b71684a77ae23",
+      "bundled": "zapret-lists/flowseal-ipset-exclude-user.txt"
+    },
+    {
+      "file": "flowseal/lists/ipset-exclude.txt",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/lists/ipset-exclude.txt",
+      "sha256": "36159ca57996843462cccef23b576cb461dfaa8738e2ab01807db5a6c1746725"
+    },
+    {
+      "file": "flowseal/lists/list-exclude-user.txt",
+      "sha256": "eb00831e4991e854b36478ec9465aa0811a8b492ac00f23d543b71684a77ae23",
+      "bundled": "zapret-lists/flowseal-list-exclude-user.txt"
+    },
+    {
+      "file": "flowseal/lists/list-exclude.txt",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/lists/list-exclude.txt",
+      "sha256": "ae58af8de82c63f17b9fe1241ba733a427894ceb967d4c5842c475d0ad1e4130"
+    },
+    {
+      "file": "flowseal/lists/list-general-user.txt",
+      "sha256": "eb00831e4991e854b36478ec9465aa0811a8b492ac00f23d543b71684a77ae23",
+      "bundled": "zapret-lists/flowseal-list-general-user.txt"
+    },
+    {
+      "file": "flowseal/lists/list-general.txt",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/lists/list-general.txt",
+      "sha256": "5905f9f91e53142f2a5b964ce31bd01c458f2ab6f7fda0ad71b45e2919407a93"
+    },
+    {
+      "file": "flowseal/lists/list-google.txt",
+      "url": "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/176f56dc3f11ce5915c26abcdde903f93d835b64/lists/list-google.txt",
+      "sha256": "a21df8b813593e5cb4f5fd95ca2a34a05fc44ab7dde19735e859e96ad5780301"
+    },
+    {
+      "file": "sol-hosts.txt",
+      "bundled": "zapret-lists/sol-hosts.txt",
+      "sha256": "ab55b0bf96c13f822c1f986563cb24558bf27286ecaacaa044c48b4e5c1fbfe1"
+    },
+    {
+      "file": "lists/discord.txt",
+      "bundled": "zapret-lists/discord.txt",
+      "sha256": "3e88f6a38216cd61fc242748979daebf8744f2708a4757f7847d05cc9beb2b86"
+    },
+    {
+      "file": "lists/exclude.txt",
+      "bundled": "zapret-lists/exclude.txt",
+      "sha256": "1eabec3954b3407e8f4109ded08b22756e8061af7ef9fbe96bafe1242d0aa426"
+    }
+  ],
+  "repository": "https://github.com/bol-van/zapret-win-bundle"
+}

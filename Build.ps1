@@ -9,6 +9,7 @@ $destination = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) {
 & (Join-Path $PSScriptRoot 'Check-Isolation.ps1')
 & (Join-Path $PSScriptRoot 'Check-Architecture.ps1')
 & (Join-Path $PSScriptRoot 'Setup-Engines.ps1')
+& (Join-Path $PSScriptRoot 'Setup-Zapret.ps1')
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $destination --verbosity quiet
 if ($LASTEXITCODE -ne 0) { throw 'Visual project publish failed.' }
 foreach ($name in @('Sol.Visual.exe','Sol.Visual.dll','Sol.Visual.pri')) {
@@ -23,6 +24,10 @@ $null = New-Item -ItemType Directory -Path $engineDirectory -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'artifacts\engines\mihomo\mihomo.exe') -Destination (Join-Path $engineDirectory 'mihomo.exe') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\mihomo.json') -Destination $engineDirectory -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\LICENSE.mihomo.txt') -Destination $engineDirectory -Force
+$zapretDirectory = Join-Path $engineDirectory 'zapret2'
+$null = New-Item -ItemType Directory -Path $zapretDirectory -Force
+Copy-Item -Path (Join-Path $PSScriptRoot 'artifacts\engines\zapret2\*') -Destination $zapretDirectory -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\zapret2.json') -Destination $engineDirectory -Force
 $licenseDirectory = Join-Path $destination 'licenses'
 $null = New-Item -ItemType Directory -Path $licenseDirectory -Force
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\Sol.Infrastructure\Community') -Filter '*LICENSE.txt' -File | Copy-Item -Destination $licenseDirectory -Force

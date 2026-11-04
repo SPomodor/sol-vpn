@@ -28,9 +28,10 @@ public sealed class PresentationTests : IDisposable
         public bool HasProxyRecovery => false;
         public ControllerAccess? Controller => null;
         public IReadOnlyList<string> RecentLogs => [];
+        public Func<ConnectionRequest, Task>? SwitchHandler;
         public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
         { Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
-        public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
+        public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => SwitchHandler?.Invoke(request) ?? ConnectAsync(request, false, token);
         public Task DisconnectAsync(CancellationToken token = default)
         { Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);
@@ -81,6 +82,55 @@ public sealed class PresentationTests : IDisposable
         Assert.Equal("Local test", model.SelectedName);
         await model.ShutdownAsync();
         Assert.False(model.Connected);
+    }
+
+    [Fact]
+    public async Task RuleChangesDuringReconfigurationAreAppliedAfterInFlightRequest()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, connection, new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync("socks5://127.0.0.1:9#local", "test");
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var latest = new TaskCompletionSource<ConnectionRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        connection.SwitchHandler = async request =>
+        {
+            if (++calls == 1) await release.Task;
+            else latest.TrySetResult(request);
+        };
+        rules.SaveRule(new("one", RouteKind.Domain, "one.example", RouteAction.Direct));
+        Assert.Equal(1, calls);
+        rules.SaveRule(new("two", RouteKind.Domain, "two.example", RouteAction.Reject));
+        release.SetResult();
+        var applied = await latest.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(2, calls);Assert.Equal(2, applied.Rules.Count);
+    }
+
+    [Fact]
+    public async Task RealZapretCatalogAttachesAndPersistsChoicesWithoutStartingDriver()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var settings = new Sol.Infrastructure.Settings.ProtectedPreferencesStore(_directory);
+        var snapshot = settings.Load();
+        using var geo = new Sol.Infrastructure.Geo.GeoDataCatalog(Path.Combine(_directory, "geo"));
+        await using var zapret = new Sol.Infrastructure.Zapret.ZapretService("does-not-exist", Path.Combine(_directory, "zapret"), geo, () => false);
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { },
+            () => snapshot.Value, value => snapshot = settings.Save(value, snapshot.Revision), zapret: zapret);
+        Assert.True(model.Presets.Count > 60);Assert.True(model.CanEditZapret);
+        model.FavoriteZapretCommand.Execute(model.SelectedZapretPreset.Id);await model.FavoriteZapretCommand.Execution;
+        Assert.Contains(model.SelectedZapretPreset.Id, settings.Load().Value.ZapretFavorites);
+        model.SaveStrategyArguments(model.StrategyText);
+        Assert.StartsWith("generated.sol.", model.SelectedZapretPreset.Id);
+        Assert.Equal(model.SelectedZapretPreset.Id, settings.Load().Value.ZapretPresetId);
+        model.ZapretCommand.Execute(null);await model.ZapretCommand.Execution;
+        Assert.False(model.ZapretEnabled);Assert.Contains("администратора", model.Message);
+        Assert.False(Directory.Exists(Path.Combine(_directory, "zapret", "runtime")));
     }
 
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }

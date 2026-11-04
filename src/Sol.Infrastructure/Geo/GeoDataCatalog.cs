@@ -43,7 +43,18 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
         try
         {
             PrivateDirectory.Create(engineDirectory);
-            foreach (var name in files) File.Copy(Path.Combine(_directory, name), Path.Combine(engineDirectory, name), overwrite: true);
+            foreach (var name in files)
+            {
+                var source = Path.Combine(_directory, name);var target = Path.Combine(engineDirectory, name);
+                if (File.Exists(target))
+                {
+                    await using var current = File.OpenRead(target);await using var updated = File.OpenRead(source);
+                    var currentHash = await SHA256.HashDataAsync(current, cancellationToken);
+                    var updatedHash = await SHA256.HashDataAsync(updated, cancellationToken);
+                    if (currentHash.SequenceEqual(updatedHash)) continue;
+                }
+                File.Copy(source, target, overwrite: true);
+            }
         }
         finally { _gate.Release(); }
     }

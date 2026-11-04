@@ -1,0 +1,1 @@
+global using Sol.Core.Zapret;

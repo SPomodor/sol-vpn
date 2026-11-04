@@ -10,7 +10,7 @@ public class Observable : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
-    protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null) { field = value;Changed(name); }
+    protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null) { if (EqualityComparer<T>.Default.Equals(field, value)) return;field = value;Changed(name); }
 }
 public sealed class Command(Action<object?> action, Func<bool>? enabled = null) : ICommand
 {
@@ -52,10 +52,10 @@ public enum RuleOrigin { User, Subscription, BuiltIn }
 public enum RuleValueKind { Domain, FullDomain, Geosite, Keyword, Ip, Geoip, Process, CustomGeosite }
 public sealed record SiteRule(string Id, string Name, string[] Domains, string Direction, bool Enabled, RuleOrigin Origin = RuleOrigin.User, string[]? Ips = null, string[]? Processes = null);
 public sealed record CustomDomainSet(string Name, string[] Domains);
-public sealed record ZapretPreset(string Id, string DisplayName, string Source) { public string Name => DisplayName;public string Description => "Демонстрационные параметры выбранной стратегии"; }
+public sealed record ZapretPreset(string Id, string DisplayName, string Source, string Description = "Демонстрационные параметры выбранной стратегии") { public string Name => DisplayName; }
 public sealed record StrategyScore(string Id, string Name, string Summary);
 public sealed record DemoStrategySource(string[] Arguments);
-public sealed class ProbeRow(string domain) : Observable { public string Domain => domain;public string Tls12 => "✓";public string Tls13 => "✓";public string Https => "200 OK"; }
+public sealed class ProbeRow(string domain, string tls12 = "✓", string tls13 = "✓", string https = "200 OK") : Observable { public string Domain => domain;public string Tls12 => tls12;public string Tls13 => tls13;public string Https => https; }
 public static class RuleValues
 {
     public static (RuleValueKind Kind, string Value) Decode(string text, bool ip = false)

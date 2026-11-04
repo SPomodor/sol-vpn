@@ -19,6 +19,16 @@ public sealed record UserPreferences
     public int SubscriptionRefreshMinutes { get; init; } = 720;
     public int TelegramPort { get; init; } = 1443;
     public string TelegramSecret { get; init; } = "";
+    public string ZapretPresetId { get; init; } = "community.combo.recommended";
+    public string ZapretFavorites { get; init; } = "";
+    public bool ZapretQuic { get; init; } = true;
+    public bool ZapretVoice { get; init; }
+    public bool ZapretGlobal { get; init; }
+    public bool AutoUpdateFlowsealCatalog { get; init; }
+    public bool AutoUpdateAsterlikeCatalog { get; init; }
+    public bool AutoUpdateNoobCatalog { get; init; }
+    public bool FastStrategyCheck { get; init; } = true;
+    public int StrategyScope { get; init; }
     public string ControllerSecret { get; init; } = "";
 
     public void Validate()
@@ -26,6 +36,8 @@ public sealed record UserPreferences
         if (!Enum.IsDefined(PingMode)) throw new ArgumentException("Неизвестный режим проверки.");
         if (Theme is not ("Default" or "Light" or "Dark")) throw new ArgumentException("Неизвестная тема.");
         if (SubscriptionRefreshMinutes is < 15 or > 43200) throw new ArgumentException("Недопустимый интервал обновления подписок.");
+        if (ZapretPresetId is null || ZapretPresetId.Length > 160 || ZapretFavorites is null || ZapretFavorites.Length > 160000 ||
+            ZapretFavorites.Split('\n').Any(id => id.Length > 160) || StrategyScope is < 0 or > 2) throw new ArgumentException("Недопустимые настройки zapret2.");
         if (TelegramPort is < 1 or > 65535 || TelegramSecret is null || (TelegramSecret.Length > 0 &&
             (TelegramSecret.Length != 32 || !TelegramSecret.All(Uri.IsHexDigit)))) throw new ArgumentException("Недопустимые настройки Telegram-прокси.");
         if (!Uri.TryCreate(PingUrl, UriKind.Absolute, out var uri) ||
