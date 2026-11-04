@@ -9,8 +9,11 @@
 Telegram-модуля исходного SOL. Основа: Asterlike/zapret2UI,
 `e3b88210cd774c5832bee13877ab4c592c2a48b3`, нативный порт Flowseal/tg-ws-proxy.
 MIT-уведомления сохранены в `src/Sol.Infrastructure/Community/Telegram-*-LICENSE.txt`
-и включаются в опубликованную сборку. В текущей версии включена проверка
-TLS-сертификата, проверяется Sec-WebSocket-Accept, constructor и nonce resPQ;
+и включаются в опубликованную сборку. Политика сертификатов TLS у сырого
+MTProto→WebSocket-транспорта соответствует исходному модулю: сертификат фронта
+не используется для аутентификации Telegram. Проверяются Sec-WebSocket-Accept,
+constructor и nonce resPQ; сам resPQ не подтверждает подлинность сервера.
+Полный обмен ключами и аутентификацию Telegram выполняет клиент Telegram;
 состояние/секреты подключены к новой модели и защищённому хранилищу.
 Перенесены тесты шифрования, handshake, сборки фрагментов и остановки listener.
 

@@ -1,6 +1,10 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Sol.Infrastructure.Telegram;
 
 namespace Sol.Foundation.Tests;
@@ -22,6 +26,50 @@ public class TelegramProxyTests
     {
         using var stream = new MemoryStream("HTTP/1.1 101 Switching Protocols\r\n"u8.ToArray());
         Assert.Equal(0, await TgWebSocket.ReadUpgradeAsync(stream, "key", TimeSpan.FromSeconds(1), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n", 101)]
+    [InlineData("Connection: keep-alive\r\n", 101)]
+    [InlineData("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n", 0)]
+    [InlineData("Sec-WebSocket-Extensions: permessage-deflate\r\n", 0)]
+    public async Task RepeatedHttpHeadersAreAllowedButHandshakeAmbiguityIsRejected(string extra, int expected)
+    {
+        var response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n" + extra + "\r\n";
+        using var stream = new MemoryStream(Encoding.ASCII.GetBytes(response));
+        Assert.Equal(expected, await TgWebSocket.ReadUpgradeAsync(stream, "dGhlIHNhbXBsZSBub25jZQ==", TimeSpan.FromSeconds(1), default));
+    }
+
+    [Fact]
+    public async Task MtprotoRelayRetainsOriginalCertificatePolicyAndAcceptsLegalRepeatedHeaders()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));var token = deadline.Token;
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=relay.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
+        using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx), null);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = Task.Run(async () =>
+        {
+            using var tcp = await listener.AcceptTcpClientAsync(token);
+            using var tls = new SslStream(tcp.GetStream());
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, token);
+            var headers = new StringBuilder();var one = new byte[1];
+            while (!headers.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+            {
+                await tls.ReadExactlyAsync(one, token);headers.Append((char)one[0]);
+                if (headers.Length > 8192) throw new InvalidDataException();
+            }
+            var clientKey = headers.ToString().Split("\r\n").Single(line => line.StartsWith("Sec-WebSocket-Key:", StringComparison.Ordinal))[18..].Trim();
+            var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(clientKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+            await tls.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"), token);
+            await tls.FlushAsync(token);
+        }, token);
+        var result = await TgWebSocket.ConnectAsync("127.0.0.1", "kws2.relay.test", TimeSpan.FromSeconds(5), ct: token, port: port);
+        using var socket = result.Ws;
+        await server;
+        Assert.True(result.Ok, $"{result.Stage}: {result.Error}");
     }
     [Fact] public void AesCtrMatchesNistVectorAndKeepsStateAcrossChunks()
     {

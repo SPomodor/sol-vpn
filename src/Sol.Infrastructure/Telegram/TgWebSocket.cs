@@ -21,7 +21,7 @@ internal readonly record struct WsResult(TgWebSocket? Ws, WsStage Stage, int Sta
 }
 
 /// <summary>Minimal client WebSocket over a raw <see cref="SslStream"/>: connects to an IP with an
-/// independent SNI/Host, validates the upstream certificate against SNI,
+/// independent SNI/Host, uses the original MTProto relay's certificate policy,
 /// and speaks client-masked binary frames — mirroring tg-ws-proxy's raw_websocket.</summary>
 internal sealed class TgWebSocket : IDisposable
 {
@@ -71,7 +71,7 @@ internal sealed class TgWebSocket : IDisposable
     internal static TgWebSocket OverStream(Stream stream) => new(null, stream);
 
     public static async Task<WsResult> ConnectAsync(string host, string domain, TimeSpan timeout,
-        string? sni = null, string path = "/apiws", CancellationToken ct = default)
+        string? sni = null, string path = "/apiws", CancellationToken ct = default, int port = 443)
     {
         sni ??= domain;
         var tcp = new TcpClient();
@@ -79,11 +79,15 @@ internal sealed class TgWebSocket : IDisposable
         var stage = WsStage.Tcp; // advances as each phase is entered, so the catch reports where it broke
         try
         {
-            await tcp.ConnectAsync(host, 443, ct).AsTask().WaitAsync(timeout, ct);
+            await tcp.ConnectAsync(host, port, ct).AsTask().WaitAsync(timeout, ct);
             tcp.NoDelay = true;
 
             stage = WsStage.Tls;
-            ssl = new SslStream(tcp.GetStream(), false);
+            // These relays are a carrier for Telegram's own MTProto authentication,
+            // not HTTPS origins. Preserve the working reference transport's policy: a front
+            // certificate is not the Telegram server identity. This callback is local to
+            // this raw WebSocket transport and is never used for subscriptions or core APIs.
+            ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = sni }, ct)
                      .WaitAsync(timeout, ct);
 
@@ -112,7 +116,9 @@ internal sealed class TgWebSocket : IDisposable
         {
             try { ssl?.Dispose(); } catch { /* ignore */ }
             tcp.Dispose();
-            return new WsResult(null, stage, 0, error.GetType().Name);
+            var cause = error.GetBaseException();
+            var detail = cause is SocketException socket ? $"{socket.SocketErrorCode}/{socket.NativeErrorCode}" : cause.GetType().Name;
+            return new WsResult(null, stage, 0, detail);
         }
     }
 
@@ -155,10 +161,16 @@ internal sealed class TgWebSocket : IDisposable
         foreach (var line in response.Split("\r\n").Skip(1).Where(line => line.Length > 0))
         {
             var colon = line.IndexOf(':');
-            if (colon <= 0 || !headers.TryAdd(line[..colon].Trim(), line[(colon + 1)..].Trim())) return false;
+            if (colon <= 0) return false;
+            var name = line[..colon].Trim();var value = line[(colon + 1)..].Trim();
+            // HTTP permits repeated fields, especially Set-Cookie at relay edges.
+            // Only handshake fields affect the WebSocket validation below.
+            if (name.Equals("Connection", StringComparison.OrdinalIgnoreCase) || name.Equals("Upgrade", StringComparison.OrdinalIgnoreCase))
+                headers[name] = headers.TryGetValue(name, out var previous) ? previous + "," + value : value;
+            else if (name.StartsWith("Sec-WebSocket-", StringComparison.OrdinalIgnoreCase) && !headers.TryAdd(name, value)) return false;
         }
         var expected = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
-        return headers.TryGetValue("Upgrade", out var upgrade) && upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase)
+        return headers.TryGetValue("Upgrade", out var upgrade) && upgrade.Split(',').Any(token => token.Trim().Equals("websocket", StringComparison.OrdinalIgnoreCase))
             && headers.TryGetValue("Connection", out var connection) && connection.Split(',').Any(token => token.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase))
             && headers.TryGetValue("Sec-WebSocket-Accept", out var accept) && accept == expected
             && (!headers.TryGetValue("Sec-WebSocket-Protocol", out var protocol) || protocol == "binary")
