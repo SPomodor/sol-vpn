@@ -32,6 +32,7 @@ public sealed class PresentationTests : IDisposable
         public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
         { Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => SwitchHandler?.Invoke(request) ?? ConnectAsync(request, false, token);
+        public Task ReconnectAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
         public Task DisconnectAsync(CancellationToken token = default)
         { Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);

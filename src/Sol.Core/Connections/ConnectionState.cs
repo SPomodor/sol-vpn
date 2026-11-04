@@ -21,12 +21,14 @@ public interface IConnectionService : IAsyncDisposable
     ControllerAccess? Controller { get; }
     Task ConnectAsync(ConnectionRequest request, bool allowProxyReplacement, CancellationToken cancellationToken);
     Task SwitchAsync(ConnectionRequest request, CancellationToken cancellationToken);
+    Task ReconnectAsync(ConnectionRequest request, CancellationToken cancellationToken);
     Task DisconnectAsync(CancellationToken cancellationToken = default);
     Task RestoreAsync(CancellationToken cancellationToken = default);
     IReadOnlyList<string> RecentLogs { get; }
 }
 public interface IMihomoControl
 {
+    Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken);
     Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken);
     Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken);
     Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken);

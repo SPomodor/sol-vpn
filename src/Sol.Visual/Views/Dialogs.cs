@@ -44,14 +44,11 @@ public sealed partial class MainWindow
         {
             try
             {
-                var picker = new Windows.Storage.Pickers.FileOpenPicker();
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
                 foreach (var extension in new[] { ".yaml", ".yml", ".json", ".txt" }) picker.FileTypeFilter.Add(extension);
                 var file = await picker.PickSingleFileAsync();
                 if (file is null) return;
-                var properties = await file.GetBasicPropertiesAsync();
-                if (properties.Size > 5 * 1024 * 1024) throw new InvalidOperationException("Файл превышает 5 МБ.");
-                url.Text = await Windows.Storage.FileIO.ReadTextAsync(file);
+                url.Text = await Infrastructure.SelectedTextFiles.ReadAsync(file.Path, 5 * 1024 * 1024, 5 * 1024 * 1024);
             }
             catch (Exception) { ShowError("Не удалось открыть файл конфигурации."); }
         }));fields.Width = Math.Clamp(_root.XamlRoot.Size.Width - 96, 240, 420);

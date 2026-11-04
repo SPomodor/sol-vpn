@@ -47,6 +47,8 @@ public sealed partial class ShellViewModel
             if (Connected) await connection.DisconnectAsync(_lifetime.Token);
             else await connection.ConnectAsync(BuildRequest(), ConfirmProxyConflict(), _lifetime.Token);
         }), ReportError, () => !IsBusy);
+        ReconnectCommand = Command.FromAsync(_ => RunLiveAsync(() => connection.ReconnectAsync(BuildRequest(), _lifetime.Token)), ReportError,
+            () => Connected && CanConfigure);
         ChooseCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             if (value is not ServerProfile profile) return;
@@ -71,16 +73,28 @@ public sealed partial class ShellViewModel
         CaptureCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             var tun = value?.ToString() == "tun";
+            var previous = IsTun;
             _saveModes(tun, IsGlobal);
             IsTun = tun;
-            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+            try { if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token); }
+            catch
+            {
+                if (connection.Snapshot.Phase == ConnectionPhase.Connected) { IsTun = previous;_saveModes(previous, IsGlobal); }
+                throw;
+            }
         }), ReportError, () => CanConfigure);
         RoutingCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             var global = value?.ToString() == "global";
+            var previous = IsGlobal;
             _saveModes(IsTun, global);
             IsGlobal = global;
-            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+            try { if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token); }
+            catch
+            {
+                if (connection.Snapshot.Phase == ConnectionPhase.Connected) { IsGlobal = previous;_saveModes(IsTun, previous); }
+                throw;
+            }
         }), ReportError, () => CanConfigure);
         _applyRules = Command.FromAsync(_ => RunLiveAsync(async () =>
         {

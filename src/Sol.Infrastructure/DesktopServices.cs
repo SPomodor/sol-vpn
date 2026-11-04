@@ -44,7 +44,7 @@ public sealed class DesktopServices : IAsyncDisposable
         Geo = new(Path.Combine(dataDirectory, "geo"));
         Zapret = new Zapret.ZapretService(Path.Combine(binaryDirectory, "engines", "zapret2"), Path.Combine(dataDirectory, "zapret"), Geo, IsAdministrator);
         Connection = new MihomoConnectionService(_engine, _control, proxy, preferences, IsAdministrator,
-            (request, token) => Geo.PrepareAsync(runtimeDirectory, request, token));
+            (request, token) => Geo.PrepareAsync(runtimeDirectory, request, token), () => NetworkSessionLease.Acquire(dataDirectory));
         Probe = new LatencyProbe(Path.Combine(binaryDirectory, "engines", "mihomo.exe"), dataDirectory, _diagnostics, _control, () => Connection.Controller);
         _updater = new(Profiles, preferences, text => Notice?.Invoke(text));
         Telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);

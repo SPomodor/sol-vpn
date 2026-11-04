@@ -19,6 +19,8 @@ public sealed class ZapretService : IZapretService
     private bool _disposed;
     private readonly Dictionary<string, DateTimeOffset> _catalogRetry = [];
     private readonly TcpTimestamps _timestamps;
+    private IDisposable? _sessionLease;
+    private readonly string _dataDirectory;
     public bool NeedsRecovery => _timestamps.NeedsRecovery;
     public ZapretSnapshot Snapshot { get; private set; } = new();
     public event Action<ZapretSnapshot>? Changed;
@@ -28,6 +30,7 @@ public sealed class ZapretService : IZapretService
     public ZapretService(string bundleDirectory, string dataDirectory, IGeoDataCatalog geo, Func<bool> administrator)
     {
         _community = new(dataDirectory);_presets = new(_community);_geo = geo;_administrator = administrator;
+        _dataDirectory = dataDirectory;
         using var process = Process.GetCurrentProcess();
         _timestamps = new(dataDirectory, new NetshTcpTimestampBackend(), new(Guid.NewGuid(), process.Id, process.StartTime.ToUniversalTime()), IsOwnerAlive);
         _process = new(bundleDirectory, Path.Combine(dataDirectory, "runtime"));
@@ -52,12 +55,13 @@ public sealed class ZapretService : IZapretService
             }
             throw;
         }
-        finally { _operations.Release(); }
+        finally { ReleaseLeaseIfStopped();_operations.Release(); }
     }
     private async Task StartCoreAsync(ZapretRequest request, CancellationToken token)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!_administrator()) throw new InvalidOperationException("Для zapret2 запустите SOL от имени администратора.");
+        _sessionLease ??= NetworkSessionLease.Acquire(_dataDirectory);
         var preset = _presets.Get(request.Options.PresetId);
         var options = await WithRuleHostsAsync(request, token).ConfigureAwait(false);
         var directory = await _process.PrepareAsync(token).ConfigureAwait(false);
@@ -101,7 +105,7 @@ public sealed class ZapretService : IZapretService
             _request = null;Publish(new());
         }
         catch { _request = null;Publish(new(Error: "zapret2 остановлен, но восстановление настроек не завершено. Используйте диагностику."));throw; }
-        finally { _operations.Release(); }
+        finally { ReleaseLeaseIfStopped();_operations.Release(); }
     }
     private async Task HandleExitAsync()
     {
@@ -114,7 +118,7 @@ public sealed class ZapretService : IZapretService
             catch { message += " TCP timestamps требуют восстановления в диагностике."; }
             _request = null;Publish(new(Error: message));
         }
-        finally { _operations.Release(); }
+        finally { ReleaseLeaseIfStopped();_operations.Release(); }
     }
     public async Task RecoverAsync()
     {
@@ -248,6 +252,7 @@ public sealed class ZapretService : IZapretService
             var candidates = ids.Distinct().Select(_presets.Get).ToArray();
             if (candidates.Length is 0 or > 256) throw new InvalidOperationException("Выберите от 1 до 256 совместимых стратегий.");
             if (!_administrator()) throw new InvalidOperationException("Для подбора zapret2 запустите SOL от администратора.");
+            _sessionLease ??= NetworkSessionLease.Acquire(_dataDirectory);
             var result = await StrategyAutoCheck.RunAsync(candidates,
                 async preset =>
                 {
@@ -259,12 +264,24 @@ public sealed class ZapretService : IZapretService
                 }, ct => ProbeAsync(scope, fast, null, ct),
                 async () =>
                 {
-                    await _process.StopAsync();if (_timestamps.OwnsLease) await _timestamps.RestoreAsync();_request = null;Publish(new());
-                    if (previous is not null) await StartCoreAsync(previous, CancellationToken.None);
+                    try
+                    {
+                        await _process.StopAsync();if (_timestamps.OwnsLease) await _timestamps.RestoreAsync();_request = null;Publish(new());
+                        if (previous is not null) await StartCoreAsync(previous, CancellationToken.None);
+                    }
+                    catch (Exception error)
+                    {
+                        _request = null;Publish(new(Error: "После подбора исходное состояние не восстановлено. Проверьте журнал и восстановление сети."));
+                        throw new InvalidOperationException("Восстановление после подбора не завершено. Используйте диагностику.", error);
+                    }
                 }, status, score => completed(new(score.Id, score.Name, score.Hosts, score.Error)), token).ConfigureAwait(false);
             return result.Scores.Select(score => new StrategyResult(score.Id, score.Name, score.Hosts, score.Error)).ToArray();
         }
-        finally { _operations.Release(); }
+        finally { ReleaseLeaseIfStopped();_operations.Release(); }
+    }
+    private void ReleaseLeaseIfStopped()
+    {
+        if (!_process.Running && !Snapshot.Transition) { _sessionLease?.Dispose();_sessionLease = null; }
     }
     private void Publish(ZapretSnapshot state) { Snapshot = state;Changed?.Invoke(state); }
     public async ValueTask DisposeAsync()

@@ -45,11 +45,15 @@ public sealed class ConnectionTests
     }
     private sealed class Control : IMihomoControl
     {
+        public bool RejectListeners;
+        public Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken token) =>
+            RejectListeners ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask;
         public string? Selected;
         public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Selected = name; return Task.CompletedTask; }
         public Task SetTunAsync(int port, string secret, bool enabled, CancellationToken token) => Task.CompletedTask;
         public Task<int> DelayAsync(int port, string secret, string name, string url, int timeout, CancellationToken token) => Task.FromResult(1);
     }
+    private sealed class Session(Action release) : IDisposable { public void Dispose() => release(); }
     private static SystemProxyCoordinator Coordinator(Proxy proxy, Journal journal) => new(proxy, journal, new(Guid.NewGuid(), 123, DateTimeOffset.UtcNow), _ => false);
     private static ConnectionRequest Request(string selected = "one", CaptureMode mode = CaptureMode.SystemProxy)
     {
@@ -141,5 +145,73 @@ public sealed class ConnectionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(mode: CaptureMode.Tun), true, default));
         Assert.Equal(0, engine.Starts);
         Assert.Equal(0, proxy.Writes);
+    }
+    [Fact]
+    public async Task ExplicitReconnectRestartsOwnedEngineAndKeepsOriginalPacForRestoration()
+    {
+        var proxy = new Proxy();var original = proxy.State;var engine = new Engine();
+        await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => false);
+        await connection.ConnectAsync(Request(), true, default);
+        await connection.ReconnectAsync(Request(), default);
+        Assert.Equal(2, engine.Starts);Assert.Equal(1, engine.Stops);
+        await connection.DisconnectAsync();Assert.Equal(original, proxy.State);
+    }
+    [Fact]
+    public async Task ControllerReadinessAloneCannotApplyWindowsProxyOrReportConnected()
+    {
+        var proxy = new Proxy();var engine = new Engine();var control = new Control { RejectListeners = true };
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new()), () => new(), () => false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(), true, default));
+        Assert.Equal(ConnectionPhase.Faulted, connection.Snapshot.Phase);Assert.Equal(0, proxy.Writes);
+        Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
+    }
+    [Fact]
+    public async Task ReconfigurationCannotOverwriteNewForeignProxyOrStopWorkingEngine()
+    {
+        var proxy = new Proxy();var engine = new Engine();
+        await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => false);
+        await connection.ConnectAsync(Request(), true, default);
+        var foreign = new SystemProxyState(3, "127.0.0.1:7777", "", "");proxy.State = foreign;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request() with { Global = true }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ReconnectAsync(Request(), default));
+        Assert.Equal(0, engine.Stops);Assert.Equal(foreign, proxy.State);
+        Assert.Equal(ConnectionPhase.Connected, connection.Snapshot.Phase);
+    }
+    [Fact]
+    public async Task SwitchingFromTunDoesNotImplicitlyAuthorizeReplacingExistingPac()
+    {
+        var proxy = new Proxy();var original = proxy.State;var engine = new Engine();
+        await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => true, tunAvailable: () => true);
+        await connection.ConnectAsync(Request(mode: CaptureMode.Tun), false, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request(mode: CaptureMode.SystemProxy), default));
+        Assert.Equal(0, proxy.Writes);Assert.Equal(0, engine.Stops);Assert.Equal(original, proxy.State);
+    }
+    [Fact]
+    public async Task SessionLeaseSurvivesInvalidReplacementAndIsReleasedOnDisconnect()
+    {
+        var proxy = new Proxy();var engine = new Engine();var held = false;var acquisitions = 0;
+        IDisposable Acquire()
+        {
+            Assert.False(held);held = true;acquisitions++;
+            return new Session(() => held = false);
+        }
+        await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => false, acquireNetworkSession: Acquire);
+        engine.FailValidation = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(), true, default));Assert.False(held);
+        engine.FailValidation = false;
+        await connection.ConnectAsync(Request(), true, default);Assert.True(held);
+        engine.FailValidation = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ReconnectAsync(Request(), default));Assert.True(held);
+        engine.FailValidation = false;
+        await connection.ReconnectAsync(Request(), default);Assert.True(held);Assert.Equal(2, acquisitions);
+        await connection.DisconnectAsync();Assert.False(held);
+    }
+    [Fact]
+    public async Task ExistingForeignTunAdapterIsRejectedBeforeEngineStart()
+    {
+        var proxy = new Proxy();var engine = new Engine();
+        await using var connection = new MihomoConnectionService(engine, new Control(), Coordinator(proxy, new()), () => new(), () => true, tunAvailable: () => false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(Request(mode: CaptureMode.Tun), false, default));
+        Assert.Equal(0, engine.Starts);Assert.Equal(0, proxy.Writes);
     }
 }

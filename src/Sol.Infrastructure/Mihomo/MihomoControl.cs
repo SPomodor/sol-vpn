@@ -9,6 +9,27 @@ public sealed class MihomoControl : IMihomoControl, IDisposable
 {
     private readonly HttpClient _client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
         ConnectTimeout = TimeSpan.FromSeconds(3), MaxResponseHeadersLength = 16 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
+    public async Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            while (true)
+            {
+                using var response = await SendAsync(port, secret, HttpMethod.Get, "/configs", null, 3000, deadline.Token);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
+                var root = json.RootElement;
+                // GET /configs reports live listeners (GetPorts/GetTunConf), not just requested YAML.
+                if (root.TryGetProperty("mixed-port", out var mixed) && mixed.TryGetInt32(out var actualPort) && actualPort == mixedPort &&
+                    root.TryGetProperty("tun", out var device) && device.TryGetProperty("enable", out var enabled) &&
+                    enabled.ValueKind is JsonValueKind.True or JsonValueKind.False && enabled.GetBoolean() == tun &&
+                    (!tun || (device.TryGetProperty("device", out var name) && name.GetString() == "SOL-TUN"))) return;
+                await Task.Delay(100, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        { throw new InvalidOperationException("mihomo не подтвердил рабочий порт прокси или TUN. Проверьте журнал и права доступа."); }
+    }
     public async Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken)
     {
         using var response = await SendAsync(port, secret, HttpMethod.Put, "/proxies/PROXY", new { name = engineName }, 5000, cancellationToken);

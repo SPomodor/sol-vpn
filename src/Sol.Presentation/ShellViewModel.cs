@@ -28,6 +28,7 @@ public sealed partial class ShellViewModel : Observable, IDisposable
     public Command ClearZapretCatalogCommand { get; private set; } = null!;
     public Command ComponentDiagnosticsCommand { get; private set; } = null!;
     public Command ConnectCommand { get; private set; } = null!;
+    public Command ReconnectCommand { get; private set; } = new(_ => { }, () => false);
     public Command CopyTelegramCommand { get; private set; } = null!;
     public Command DeleteSubscriptionCommand { get; private set; } = null!;
     private bool _FastStrategyCheck = true; public bool FastStrategyCheck { get => _FastStrategyCheck;set { Set(ref _FastStrategyCheck, value);RefreshViews(); } }
@@ -154,7 +155,7 @@ public sealed partial class ShellViewModel : Observable, IDisposable
         PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is not (null or nameof(Connected) or nameof(VpnTransition) or nameof(IsAutoRunning) or nameof(ZapretEnabled) or nameof(AllowLiveConfiguration) or nameof(CatalogSourceProgress))) return;
-            foreach (var command in new[] { ConnectCommand, ChooseCommand, CaptureCommand, RoutingCommand, RefreshCommand, ZapretCommand, AutoCheckCommand, GenerateStrategyCommand,
+            foreach (var command in new[] { ConnectCommand, ReconnectCommand, ChooseCommand, CaptureCommand, RoutingCommand, RefreshCommand, ZapretCommand, AutoCheckCommand, GenerateStrategyCommand,
                 ApplyAutoBestCommand, StopAutoCommand, LoadFlowsealCatalogCommand, LoadAsterlikeCatalogCommand, LoadNoobCatalogCommand, ClearZapretCatalogCommand, RestoreZapretCatalogCommand, ZapretProbeCommand }) command.Refresh();
         };
     }

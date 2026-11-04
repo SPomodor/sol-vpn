@@ -68,6 +68,7 @@ public sealed partial class MainWindow
         };
         var status = Panel(Stack(
             statusHeader,
+            Actions(Command("Переподключить", Model.ReconnectCommand)),
             new Border { Style = Style("Divider") },
             Row(Stack(Live(() => Model.SelectedName), Live(() => Model.Selected == null ? "Сервер не выбран" : SubscriptionSummary(Model.Selected.SubscriptionId), "Caption")), Button("Выбрать сервер  ›", () => Model.Page = "servers"))));
         status.Style = Style("ConnectionPanel");

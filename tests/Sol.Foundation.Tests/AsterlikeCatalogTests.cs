@@ -14,6 +14,22 @@ public class AsterlikeCatalogTests : IDisposable
     private const string Commit = "e3b88210cd774c5832bee13877ab4c592c2a48b3";
     private static string Presets => AsterlikeSourceAdapter.Baseline("PresetService");
     private static string Candidates => AsterlikeSourceAdapter.Baseline("ComboStrategyCatalog");
+    [Fact]
+    public void ReviewedBlobExtractionRetainsCompatibleRecipesAndSkipsNewDependencies()
+    {
+        var result = AsterlikeSourceAdapter.Parse(AsterlikeSourceAdapter.Baseline("20261104-PresetService"),
+            AsterlikeSourceAdapter.Baseline("20261104-ComboStrategyCatalog"), "17ac378deb8e37e675ca293efa5eb57f4162dfe8");
+        Assert.Equal(37, result.Profiles.Length);Assert.True(result.Skipped >= 5);
+        Assert.All(result.Profiles, profile => Assert.True(OnlineZapretCatalog.ValidProfile(profile)));
+        Assert.DoesNotContain(result.Profiles.SelectMany(p => p.Arguments), argument => argument.Contains("tls_sochi") || argument.Contains("tls_sferum"));
+    }
+    [Fact]
+    public void ChangedReviewedBuilderStillFailsInsteadOfAcceptingUnknownSemantics()
+    {
+        var changed = AsterlikeSourceAdapter.Baseline("20261104-PresetService").Replace("--filter-tcp=443-65535", "--filter-tcp=22");
+        Assert.Throws<InvalidDataException>(() => AsterlikeSourceAdapter.Parse(changed,
+            AsterlikeSourceAdapter.Baseline("20261104-ComboStrategyCatalog"), Commit));
+    }
 
     [Fact] public void ReadsSevenCombosAndThirtyCandidatesWithoutRunningDownloadedCode()
     {

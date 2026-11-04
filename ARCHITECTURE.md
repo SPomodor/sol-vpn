@@ -114,6 +114,8 @@ UI сообщает об ошибке и блокирует запись. Дан
 2. **mihomo (реализован):** выбор и проверка бинарника, генерация ограниченной конфигурации,
    `-t` перед запуском, владелец процесса, API secret, логи, остановка,
    контроль фактической готовности и завершения. Сначала без изменения сети.
+   Доступность `/version` дополняется `/configs`: ожидаемые mixed-port и
+   состояние TUN должны совпасть с фактическими слушателями ядра.
 3. **VPN (код и изолированные тесты готовы, системный захват проверяется вручную):** координатор подключения, системный прокси и журнал его
    исходного состояния, затем TUN/DNS и граница повышения прав. Дубли команд,
    тайм-ауты, отмена, crash recovery проверяются до объявления готовности.
@@ -157,6 +159,11 @@ AUTO и ZAPRET — политики приложения, а не предпол
 безопасности, а восстановление — испытаний на целевой Windows-системе.
 
 ## Первичные источники
+
+- [Фактические слушатели mihomo 1.19.33](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/listener/listener.go):
+  GetPorts/GetTunConf и отключение enable после ошибки запуска TUN.
+- [Windows App SDK file pickers](https://learn.microsoft.com/en-us/windows/apps/develop/files/using-file-folder-pickers):
+  WindowId и API для desktop-приложений, включая запуск с повышенными правами.
 
 - [API mihomo: GET /version](https://wiki.metacubex.one/en/api/)
 - [Controller и secret](https://wiki.metacubex.one/en/config/general/)

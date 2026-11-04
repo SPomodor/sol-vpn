@@ -28,10 +28,15 @@ public static class AsterlikeSourceAdapter
     private static string Signature(SyntaxNode node) => string.Join("\n", node.DescendantTokens().Select(t => t.Text));
     private static void CheckBuilder(CompilationUnitSyntax root, string file, params string[] methods)
     {
-        var baseline = Root(Baseline(file));
-        foreach (var name in methods)
-            if (Signature(Method(root, name)) != Signature(Method(baseline, name)))
-                throw new InvalidDataException("Asterlike изменил сборку профилей. Для совместимости нужно обновление SOL; прежний каталог сохранён.");
+        // Reviewed 17ac378 extracts blob declarations to StrategyBlobs without changing the
+        // per-service profile layout. SOL supplies its own pinned declarations and only accepts
+        // known desync arguments; new Sferum/MailRu recipes are skipped until their assets are reviewed.
+        foreach (var version in new[] { file, "20261104-" + file })
+        {
+            var baseline = Root(Baseline(version));
+            if (methods.All(name => Signature(Method(root, name)) == Signature(Method(baseline, name)))) return;
+        }
+        throw new InvalidDataException("Asterlike изменил сборку профилей. Для совместимости нужно обновление SOL; прежний каталог сохранён.");
     }
     private static string Text(ExpressionSyntax expression) => expression switch
     {

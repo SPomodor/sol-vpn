@@ -145,6 +145,24 @@ public sealed class EngineLifecycleTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync("{}", FreePort(), new string('c', 64), default));
         Assert.Equal(EnginePhase.Faulted, engine.Snapshot.Phase);
     }
+    [Fact]
+    public async Task RespondingControllerWithFailedMixedListenerCannotReportConnected()
+    {
+        using var occupied = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };occupied.Start();
+        var mixedPort = ((IPEndPoint)occupied.LocalEndpoint).Port;
+        var imported = new Sol.Infrastructure.Profiles.ProxyImporter().Parse("socks5://127.0.0.1:1080#Isolated")[0];
+        var profile = new Sol.Core.Profiles.ProxyProfile("one", "local", "One", imported.Parameters);
+        using var diagnostics = new MihomoDiagnostics();using var control = new MihomoControl();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        var proxy = new SystemProxyCoordinator(new NoSystemAccess(), new EmptyJournal(), new(Guid.NewGuid(), 0, DateTimeOffset.UtcNow), _ => false);
+        var preferences = new UserPreferences { ControllerPort = FreePort(), MixedPort = mixedPort };
+        await using var connection = new MihomoConnectionService(engine, control, proxy, () => preferences, () => false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.ConnectAsync(
+            new([profile], "one", CaptureMode.LocalOnly, false, true, false, [], []), false, default));
+        Assert.Equal(ConnectionPhase.Faulted, connection.Snapshot.Phase);
+        Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
+        Assert.Contains(engine.RecentLogs, line => line.Contains("Mixed", StringComparison.OrdinalIgnoreCase) && line.Contains("error", StringComparison.OrdinalIgnoreCase));
+    }
 
     public void Dispose()
     {

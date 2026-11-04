@@ -70,8 +70,9 @@ public sealed partial class MainWindow
                 if (IsDirty && !await ConfirmEditorAsync("Перечитать правила?", "Несохранённый YAML будет заменён текущим списком правил.")) return;
                 LoadCurrent();
             });
-            var open = Button("Открыть .yaml", () => { Editor.Text = Model.ExportRulesYaml();ShowStatus(InfoBarSeverity.Informational, "Загружен демонстрационный YAML."); });
-            var export = Button("Сохранить .yaml", () => ShowStatus(InfoBarSeverity.Success, "Демонстрация: YAML сохранён в памяти."));
+            var open = Button("Открыть .yaml", OpenFileAsync);
+            var export = Button("Сохранить .yaml", ExportFileAsync);
+            open.IsEnabled = export.IsEnabled = !owner._preview;
             Root.RowDefinitions.Add(new() { Height = GridLength.Auto });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             var heading = Label("YAML-редактор правил", "Актуальные локальные правила. Изменения применяются после проверки и сохранения.");
@@ -97,6 +98,36 @@ public sealed partial class MainWindow
             {
                 _closed = true;Model.Rules.CollectionChanged -= RulesChanged;Model.PropertyChanged -= ModelChanged;owner._root.ActualThemeChanged -= ThemeChanged;
             };
+        }
+        private async void OpenFileAsync()
+        {
+            try
+            {
+                if (IsDirty && !await ConfirmEditorAsync("Открыть файл?", "Несохранённый текст редактора будет заменён содержимым выбранного файла.")) return;
+                var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
+                picker.FileTypeFilter.Add(".yaml");picker.FileTypeFilter.Add(".yml");
+                var file = await picker.PickSingleFileAsync();
+                if (file is null || _closed) return;
+                var text = await Infrastructure.SelectedTextFiles.ReadAsync(file.Path, RuleYaml.MaxLength * 4, RuleYaml.MaxLength);
+                if (_closed) return;
+                if (text.Length > RuleYaml.MaxLength) throw new InvalidOperationException("Файл YAML превышает допустимый размер.");
+                Editor.Text = NormalizeYamlText(text);
+                ShowStatus(InfoBarSeverity.Informational, "Файл открыт. Проверьте текст и сохраните правила, чтобы применить изменения.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { if (!_closed) ShowError(error); }
+        }
+        private async void ExportFileAsync()
+        {
+            try
+            {
+                var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(AppWindow.Id) { SuggestedFileName = "SOL-rules", DefaultFileExtension = ".yaml" };
+                picker.FileTypeChoices.Add("YAML", new List<string> { ".yaml" });
+                var file = await picker.PickSaveFileAsync();
+                if (file is null || _closed) return;
+                await File.WriteAllTextAsync(file.Path, Editor.Text, new System.Text.UTF8Encoding(false));
+                if (!_closed) ShowStatus(InfoBarSeverity.Success, "YAML записан в выбранный файл.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { if (!_closed) ShowError(error); }
         }
         private bool IsDirty => NormalizeYamlText(Editor.Text) != NormalizeYamlText(_baseline);
         public void IndentEditor(bool unindent)

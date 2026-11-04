@@ -26,6 +26,7 @@ public sealed class SystemProxyCoordinator(ISystemProxySettings settings, IProxy
     public bool HasConflict => settings.Read().IsConfigured;
     public bool HasRecovery => store.Load().Value.Active is not null;
     public bool OwnsLease => store.Load().Value.Active?.Owner.Token == owner.Token;
+    public bool OwnsCurrentSettings => store.Load().Value.Active is { } lease && lease.Owner.Token == owner.Token && settings.Read() == lease.Applied;
     public void Acquire(int port, bool allowReplace)
     {
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
