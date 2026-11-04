@@ -33,6 +33,29 @@ public sealed class MihomoEngine : IMihomoEngine
         _diagnostics = diagnostics;
     }
 
+    public async Task ValidateAsync(string configuration, string secret, CancellationToken cancellationToken)
+    {
+        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? candidate = null;
+        var previousRedactions = _redactions;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _redactions = previousRedactions.Concat(CollectSecrets(configuration, secret)).Distinct().OrderByDescending(value => value.Length).ToArray();
+            await VerifyBinaryAsync(cancellationToken).ConfigureAwait(false);
+            PrivateDirectory.Create(_directory);
+            candidate = Path.Combine(_directory, $"candidate-{Guid.NewGuid():N}.json");
+            await File.WriteAllTextAsync(candidate, configuration, new UTF8Encoding(false), cancellationToken);
+            using var job = new ChildProcessJob();
+            await CheckConfigurationAsync(candidate, job, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { if (candidate is not null && File.Exists(candidate)) File.Delete(candidate); }
+            finally { _redactions = previousRedactions; _operations.Release(); }
+        }
+    }
+
     public async Task StartAsync(string configuration, int controllerPort, string secret, CancellationToken cancellationToken)
     {
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -62,22 +85,31 @@ public sealed class MihomoEngine : IMihomoEngine
         Publish(new(EnginePhase.Starting));
         _redactions = CollectSecrets(configuration, secret);
         lock (_logs) _logs.Clear();
-        if (!File.Exists(_executable)) throw new InvalidOperationException("Ядро mihomo не установлено. Выполните Setup-Engines.ps1 и пересоберите SOL.");
-        using (var file = File.OpenRead(_executable))
-        {
-            if (!Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).Equals(TrustedSha256, StringComparison.Ordinal))
-                throw new InvalidOperationException("Контрольная сумма ядра mihomo не совпадает с доверенной версией.");
-        }
+        await VerifyBinaryAsync(cancellationToken).ConfigureAwait(false);
         PrivateDirectory.Create(_directory);
         var configPath = Path.Combine(_directory, "config.json");
         await File.WriteAllTextAsync(configPath, configuration, new UTF8Encoding(false), cancellationToken);
         _job = new ChildProcessJob();
+        await CheckConfigurationAsync(configPath, _job, cancellationToken).ConfigureAwait(false);
+        await RunCoreAsync(configPath, controllerPort, secret, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task VerifyBinaryAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(_executable)) throw new InvalidOperationException("Ядро mihomo не установлено. Выполните Setup-Engines.ps1 и пересоберите SOL.");
+        using var file = File.OpenRead(_executable);
+        if (!Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).Equals(TrustedSha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Контрольная сумма ядра mihomo не совпадает с доверенной версией.");
+    }
+
+    private async Task CheckConfigurationAsync(string configPath, ChildProcessJob job, CancellationToken cancellationToken)
+    {
         using (var validate = CreateProcess(configPath, test: true))
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
             validate.Start();
-            _job.Add(validate);
+            job.Add(validate);
             var output = DrainAsync(validate.StandardOutput);
             var error = DrainAsync(validate.StandardError);
             try { await validate.WaitForExitAsync(deadline.Token).ConfigureAwait(false); }
@@ -85,6 +117,10 @@ public sealed class MihomoEngine : IMihomoEngine
             await Task.WhenAll(output, error);
             if (validate.ExitCode != 0) throw new InvalidOperationException("mihomo отклонил конфигурацию. Проверьте журнал.");
         }
+    }
+
+    private async Task RunCoreAsync(string configPath, int controllerPort, string secret, CancellationToken cancellationToken)
+    {
         _expectedStop = false;
         var process = CreateProcess(configPath, test: false);
         process.EnableRaisingEvents = true;
@@ -97,7 +133,7 @@ public sealed class MihomoEngine : IMihomoEngine
         try { process.Start(); }
         catch { process.Dispose(); throw; }
         lock (_stateGate) _process = process;
-        _job.Add(process);
+        _job!.Add(process);
         _stdout = DrainAsync(process.StandardOutput);
         _stderr = DrainAsync(process.StandardError);
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -140,6 +176,8 @@ public sealed class MihomoEngine : IMihomoEngine
         var info = new ProcessStartInfo(_executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = _directory };
         foreach (var key in info.Environment.Keys.Where(key => key.StartsWith("CLASH_", StringComparison.OrdinalIgnoreCase)).ToArray()) info.Environment.Remove(key);
+        info.Environment.Remove("SAFE_PATHS");
+        info.Environment.Remove("SKIP_SAFE_PATH_CHECK");
         info.ArgumentList.Add("-d"); info.ArgumentList.Add(_directory);
         info.ArgumentList.Add("-f"); info.ArgumentList.Add(configPath);
         if (test) info.ArgumentList.Add("-t");

@@ -4,3 +4,35 @@ public enum RouteKind { Domain, FullDomain, Keyword, Ip, Geosite, Geoip, Process
 public enum RouteAction { Proxy, Direct, Zapret, Auto, Reject }
 public sealed record RouteRule(string Id, RouteKind Kind, string Value, RouteAction Action, bool Enabled = true);
 public sealed record DomainSet(string Name, string[] Domains);
+public sealed record RoutingState
+{
+    public RouteRule[] Rules { get; init; } = [];
+    public DomainSet[] DomainSets { get; init; } = [];
+    public void Validate()
+    {
+        if (Rules is null || DomainSets is null || Rules.Length > 10000 || DomainSets.Length > 1000)
+            throw new InvalidDataException("Недопустимое количество правил или наборов.");
+        if (Rules.Any(rule => rule is null || string.IsNullOrWhiteSpace(rule.Id) || !Enum.IsDefined(rule.Kind) || !Enum.IsDefined(rule.Action) ||
+            string.IsNullOrWhiteSpace(rule.Value) || rule.Value.Length > 2048 || rule.Value.Contains(',') || rule.Value.Any(char.IsControl)))
+            throw new InvalidDataException("Правило содержит недопустимое условие.");
+        if (Rules.Select(r => r.Id).Distinct().Count() != Rules.Length) throw new InvalidDataException("Повторяющиеся идентификаторы правил.");
+        if (Rules.Any(r => r.Action == RouteAction.Zapret && r.Kind is not (RouteKind.Domain or RouteKind.FullDomain or RouteKind.Geosite or RouteKind.CustomSet)))
+            throw new InvalidDataException("ZAPRET поддерживает только доменные условия.");
+        if (DomainSets.Any(set => set is null || string.IsNullOrWhiteSpace(set.Name) || set.Name.Length > 80 || set.Name.Any(char.IsControl) || set.Domains is null || set.Domains.Length > 50000 ||
+            set.Domains.Any(domain => string.IsNullOrWhiteSpace(domain) || domain.Any(char.IsControl) || domain.Contains(','))))
+            throw new InvalidDataException("Недопустимый набор доменов.");
+        if (DomainSets.Select(s => s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != DomainSets.Length)
+            throw new InvalidDataException("Повторяющиеся имена наборов.");
+    }
+}
+public sealed record RoutingSnapshot(Guid Revision, RoutingState Value);
+public interface IRoutingStore
+{
+    RoutingSnapshot Load();
+    RoutingSnapshot Save(RoutingState value, Guid expectedRevision);
+}
+public interface IRuleDocumentCodec
+{
+    IReadOnlyList<RouteRule> Parse(string text);
+    string Export(IReadOnlyList<RouteRule> rules);
+}

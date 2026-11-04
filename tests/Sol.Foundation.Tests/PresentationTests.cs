@@ -1,0 +1,87 @@
+using Sol.Core.Connections;
+using Sol.Core.Diagnostics;
+using Sol.Core.Profiles;
+using Sol.Core.Routing;
+using Sol.Core.Settings;
+using Sol.Infrastructure.Profiles;
+using Sol.Presentation;
+
+namespace Sol.Foundation.Tests;
+
+public sealed class PresentationTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "SOL.Presentation.Tests", Guid.NewGuid().ToString("N"));
+    private sealed class Source : ISubscriptionSource
+    {
+        public Task<SubscriptionContent> FetchAsync(Uri url, CancellationToken token) => throw new InvalidOperationException("Offline test source.");
+    }
+    private sealed class Probe : ILatencyProbe
+    {
+        public Task ProbeAsync(IReadOnlyList<ProxyProfile> profiles, ServerPingMode mode, string url, int timeoutMs, IProgress<ProfileLatency> progress, CancellationToken token) => Task.CompletedTask;
+        public Task<bool> CheckHttpsAsync(CancellationToken token) => Task.FromResult(false);
+    }
+    private sealed class Connection : IConnectionService
+    {
+        public ConnectionSnapshot Snapshot { get; private set; } = new(ConnectionPhase.Disconnected);
+        public event Action<ConnectionSnapshot>? Changed;
+        public bool HasProxyConflict => false;
+        public bool HasProxyRecovery => false;
+        public ControllerAccess? Controller => null;
+        public IReadOnlyList<string> RecentLogs => [];
+        public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
+        { Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
+        public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
+        public Task DisconnectAsync(CancellationToken token = default)
+        { Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
+        public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task AsyncCommandRejectsDuplicateInvocationAndObservesErrors()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;Exception? reported = null;
+        var command = Command.FromAsync(async _ => { calls++;await completion.Task;throw new InvalidOperationException("expected"); }, error => reported = error);
+        command.Execute(null);command.Execute(null);
+        Assert.Equal(1, calls);
+        Assert.False(command.CanExecute(null));
+        completion.SetResult();
+        await command.Execution;
+        Assert.NotNull(reported);
+        Assert.True(command.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task NormalShellUsesRealCatalogAndAuthoritativeRulesWithoutDemoSeeds()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        using var model = new ShellViewModel(demo: false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { });
+        Assert.Empty(model.Profiles);
+        Assert.Empty(model.Presets);
+        Assert.False(model.ZapretCommand.CanExecute(null));
+        Assert.False(model.ToggleTelegramCommand.CanExecute(null));
+        await model.ImportAsync("socks5://127.0.0.1:9#Local test", "Local test");
+        var profile = Assert.Single(model.Profiles);
+        model.FavoriteCommand.Execute(profile);
+        await model.FavoriteCommand.Execution;
+        Assert.Contains(profile.Id, profiles.State.Favorites);
+        model.SaveSingleConditionRule(null, RuleValueKind.Domain, "example.org", "block");
+        Assert.Equal(RouteAction.Reject, Assert.Single(rules.State.Rules).Action);
+        model.Rules[0].Toggle.Execute(null);
+        Assert.False(Assert.Single(rules.State.Rules).Enabled);
+        var yaml = model.ExportRulesYaml();
+        model.SaveRulesYaml(yaml, yaml, model.RulesRevision);
+        Assert.False(Assert.Single(model.Rules).Enabled);
+        model.ConnectCommand.Execute(null);
+        await model.ConnectCommand.Execution;
+        Assert.True(model.Connected);
+        Assert.Equal("Local test", model.SelectedName);
+        await model.ShutdownAsync();
+        Assert.False(model.Connected);
+    }
+
+    public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }
+}

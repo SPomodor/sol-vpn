@@ -45,13 +45,21 @@ internal static class UiElements
         };
         return grid;
     }
-    internal static void WatchElement(FrameworkElement element, INotifyPropertyChanged source, Action update)
+    internal static Action WatchElement(FrameworkElement element, INotifyPropertyChanged source, Action update)
     {
         var subscribed = false;
+        var disposed = false;
         PropertyChangedEventHandler handler = (_, _) => update();
-        element.Loaded += (_, _) => { if (!subscribed) { subscribed = true;source.PropertyChanged += handler; }update(); };
-        element.Unloaded += (_, _) => { if (subscribed) { subscribed = false;source.PropertyChanged -= handler; } };
+        RoutedEventHandler loaded = (_, _) => { if (disposed) return;if (!subscribed) { subscribed = true;source.PropertyChanged += handler; }update(); };
+        RoutedEventHandler unloaded = (_, _) => { if (subscribed) { subscribed = false;source.PropertyChanged -= handler; } };
+        element.Loaded += loaded;element.Unloaded += unloaded;
         update();
+        return () =>
+        {
+            disposed = true;
+            if (subscribed) { subscribed = false;source.PropertyChanged -= handler; }
+            element.Loaded -= loaded;element.Unloaded -= unloaded;
+        };
     }
     internal static ListView List(System.Collections.IEnumerable items, Func<object, UIElement> render, double height = 440)
     {

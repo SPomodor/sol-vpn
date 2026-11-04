@@ -4,7 +4,7 @@ using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Sol.Visual.Demo;
+using Sol.Presentation;
 using Windows.Graphics;
 
 
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     private sealed class RuleYamlEditorWindow : Window
     {
         private readonly MainWindow _owner;
-        private DemoViewModel Model => _owner.Model;
+        private ShellViewModel Model => _owner.Model;
         public Grid Root { get; } = new() { Padding = new(24), RowSpacing = 12 };
         public TextBox Editor { get; }
         private readonly InfoBar _status = new() { Name = "RulesYamlStatus", IsOpen = false, IsClosable = false };
@@ -36,11 +36,13 @@ public sealed partial class MainWindow
         private readonly Border _surface;
         public Border Surface => _surface;
         private string _baseline;
+        private Guid _baselineRevision;
         private bool _closed, _syncQueued, _allowClose, _closingPrompt;
         public RuleYamlEditorWindow(MainWindow owner)
         {
             _owner = owner;Title = "SOL · YAML-редактор правил";AppWindow.Resize(new SizeInt32(960, 800));
             _baseline = Model.ExportRulesYaml();
+            _baselineRevision = Model.RulesRevision;
             Editor = new TextBox
             {
                 Name = "RulesYamlEditor", AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
@@ -117,8 +119,8 @@ public sealed partial class MainWindow
         private void ThemeChanged(FrameworkElement sender, object args) => SyncTheme();
         private void ModelChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(DemoViewModel.CanEditRules)) UpdateState();
-            if (args.PropertyName == nameof(DemoViewModel.Rules)) QueueRulesSync();
+            if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ShellViewModel.CanEditRules)) UpdateState();
+            if (args.PropertyName == nameof(ShellViewModel.Rules)) QueueRulesSync();
         }
         private void RulesChanged(object? sender, NotifyCollectionChangedEventArgs args)
             => QueueRulesSync();
@@ -135,11 +137,11 @@ public sealed partial class MainWindow
         }
         private void LoadCurrent()
         {
-            _baseline = Model.ExportRulesYaml();Editor.Text = _baseline;_status.IsOpen = false;UpdateState();
+            _baseline = Model.ExportRulesYaml();_baselineRevision = Model.RulesRevision;Editor.Text = _baseline;_status.IsOpen = false;UpdateState();
         }
         public void SaveEditor()
         {
-            try { var count = Model.SaveRulesYaml(Editor.Text, _baseline);LoadCurrent();Validated(count, true); }
+            try { var count = Model.SaveRulesYaml(Editor.Text, _baseline, _baselineRevision);LoadCurrent();Validated(count, true); }
             catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { ShowError(error); }
         }
         private void Validated(int count, bool saved) => ShowStatus(InfoBarSeverity.Success,

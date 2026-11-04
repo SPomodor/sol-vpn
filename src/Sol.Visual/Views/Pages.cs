@@ -3,7 +3,7 @@ using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Sol.Visual.Demo;
+using Sol.Presentation;
 
 namespace Sol.Visual;
 
@@ -72,12 +72,13 @@ public sealed partial class MainWindow
             Row(Stack(Live(() => Model.SelectedName), Live(() => Model.Selected == null ? "Сервер не выбран" : SubscriptionSummary(Model.Selected.SubscriptionId), "Caption")), Button("Выбрать сервер  ›", () => Model.Page = "servers"))));
         status.Style = Style("ConnectionPanel");
         var capture = new ComboBox { ItemsSource = new[] { "Системный прокси", "TUN" }, SelectedIndex = Model.IsTun ? 1 : 0, MinWidth = 170 };
-        capture.SelectionChanged += (_, _) => { if (Model.CaptureCommand.CanExecute(null)) Model.CaptureCommand.Execute(capture.SelectedIndex == 1 ? "tun" : "proxy"); };
+        var syncingModes = false;
+        capture.SelectionChanged += (_, _) => { if (!syncingModes && Model.CaptureCommand.CanExecute(null)) Model.CaptureCommand.Execute(capture.SelectedIndex == 1 ? "tun" : "proxy"); };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(capture, "Способ подключения VPN");
         var routing = new ComboBox { ItemsSource = new[] { "По правилам", "Глобально" }, SelectedIndex = Model.IsGlobal ? 1 : 0, MinWidth = 170 };
-        routing.SelectionChanged += (_, _) => { if (Model.RoutingCommand.CanExecute(null)) Model.RoutingCommand.Execute(routing.SelectedIndex == 1 ? "global" : "rules"); };
+        routing.SelectionChanged += (_, _) => { if (!syncingModes && Model.RoutingCommand.CanExecute(null)) Model.RoutingCommand.Execute(routing.SelectedIndex == 1 ? "global" : "rules"); };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(routing, "Маршрутизация VPN");
-        Watch(() => { capture.IsEnabled = routing.IsEnabled = Model.CanConfigure && !_preview; });
+        Watch(() => { syncingModes = true;capture.SelectedIndex = Model.IsTun ? 1 : 0;routing.SelectedIndex = Model.IsGlobal ? 1 : 0;syncingModes = false;capture.IsEnabled = routing.IsEnabled = Model.CanConfigure && !_preview; });
         var failure = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, ActionButton = Button("Диагностика", () => Model.Page = "diagnostics") };
         Watch(() => { failure.IsOpen = Model.VpnHasError;failure.Message = Model.Message; });
         return Page("Подключение", "Управляйте VPN, маршрутизацией и независимыми инструментами", status, failure,
@@ -142,6 +143,7 @@ public sealed partial class MainWindow
     {
         var rules = new Features.Rules.RulesListView(Model,
             id => RuleDialogAsync(Model.GetEditableRule(id)), ConfirmAsync, _preview);
+        _pageCleanup.Add(rules.Dispose);
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
             LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? $"Правил: {Model.RulesView.Cast<object>().Count()}" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"),
@@ -278,10 +280,15 @@ public sealed partial class MainWindow
             ServerPingSettingsPanel(), ProxyBehaviorSettings(), AutoBehaviorSettings(),
             Text("Подписки", "SectionTitle"), SubscriptionBehaviorSettings(),
             Text("Приложение", "SectionTitle"),
-            Panel(Row(Label("Демонстрационные данные", "Подписки, правила и остальные демонстрационные настройки хранятся в памяти. Настройки API и пинга сохраняются в обычном режиме запуска."), Command("Открыть папку", Model.OpenDataCommand))),
-            Panel(Stack(Text("Работа в трее", "FieldTitle"), Text("Значок SOL в системном трее открывает окно и меню выхода. В этом проекте сетевые компоненты не запускаются.", "Caption"),
-                Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · Визуальный проект · WinUI 3", "Caption"));
+            Panel(Row(Label(Model.IsDemo ? "Демонстрационные данные" : "Данные приложения", Model.IsDemo ? "Изменения этого режима хранятся только в памяти." : "Настройки, подписки и правила защищены учётной записью Windows."), Command("Открыть папку", Model.OpenDataCommand))),
+            Panel(Stack(Text("Работа в трее", "FieldTitle"), Text("Закрытие окна сворачивает SOL в трей и сохраняет соединение. Явный выход останавливает компоненты SOL и восстанавливает собственные настройки сети.", "Caption"),
+                Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · WinUI 3 · mihomo", "Caption"));
     }
-    private static ElementTheme LoadTheme() => ElementTheme.Dark;
-    private void SaveTheme(ElementTheme theme) { }
+    private ElementTheme LoadTheme() => _foundation.IsDemo ? ElementTheme.Dark : Enum.TryParse<ElementTheme>(_foundation.Model.Preferences.Theme, out var theme) ? theme : ElementTheme.Default;
+    private void SaveTheme(ElementTheme theme)
+    {
+        if (_foundation.IsDemo) return;
+        try { _foundation.Model.SavePreferences(_foundation.Model.Preferences with { Theme = theme.ToString() }); }
+        catch (Exception error) { Model.ReportOperationError(error); }
+    }
 }

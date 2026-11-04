@@ -3,7 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 
-namespace Sol.Visual.Infrastructure;
+namespace Sol.Presentation.Collections;
 
 public sealed record SortDescription(string PropertyName, System.ComponentModel.ListSortDirection Direction);
 public interface ICollectionView : IEnumerable, INotifyCollectionChanged

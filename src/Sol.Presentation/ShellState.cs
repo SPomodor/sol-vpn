@@ -1,20 +1,20 @@
 using Sol.Core.Settings;
-using Sol.Visual.Features.Rules;
+using Sol.Presentation.Rules;
 using System.Collections.ObjectModel;
-using Sol.Visual.Infrastructure;
-namespace Sol.Visual.Demo;
+using Sol.Presentation.Collections;
+namespace Sol.Presentation;
 
-public sealed partial class DemoViewModel : IRulesListModel
+public sealed partial class ShellViewModel : IRulesListModel
 {
-    public ObservableCollection<ServerProfile> Profiles { get; } = [];
-    public ObservableCollection<SubscriptionInfo> Subscriptions { get; } = [];
+    public BulkObservableCollection<ServerProfile> Profiles { get; } = [];
+    public BulkObservableCollection<SubscriptionInfo> Subscriptions { get; } = [];
     System.Collections.IEnumerable IRulesListModel.Rows => RulesView;
-    public ObservableCollection<RuleRow> Rules { get; } = [];
-    public ObservableCollection<CustomDomainSet> DomainSets { get; } = [];
-    public ObservableCollection<string> Events { get; } = [];
-    public ObservableCollection<ZapretPreset> Presets { get; } = [];
-    public ObservableCollection<StrategyScore> Scores { get; } = [];
-    public ObservableCollection<ProbeRow> ZapretProbeRows { get; } = [];
+    public BulkObservableCollection<RuleRow> Rules { get; } = [];
+    public BulkObservableCollection<CustomDomainSet> DomainSets { get; } = [];
+    public BulkObservableCollection<string> Events { get; } = [];
+    public BulkObservableCollection<ZapretPreset> Presets { get; } = [];
+    public BulkObservableCollection<StrategyScore> Scores { get; } = [];
+    public BulkObservableCollection<ProbeRow> ZapretProbeRows { get; } = [];
     public ListCollectionView ServersView { get; private set; } = null!;
     public ListCollectionView RulesView { get; private set; } = null!;
     public ListCollectionView ZapretPresetsView { get; private set; } = null!;
@@ -27,7 +27,8 @@ public sealed partial class DemoViewModel : IRulesListModel
     public IReadOnlySet<string> ZapretFavoriteIds => _strategyFavorites;
     public event Action? AutoReviewRequested;
     public Func<bool> ConfirmProxyConflict { get; set; } = () => true;
-    public bool ShowProxyConflict { get; set; }
+    private bool _showProxyConflict;
+    public bool ShowProxyConflict { get => _connection?.HasProxyConflict ?? _showProxyConflict; set => _showProxyConflict = value; }
     private string _page="home",_search="",_ruleSearch="",_zapretSearch="";
     private string? _selectedSubscriptionId;
     public string Page { get=>_page;set=>Set(ref _page,value); }
@@ -38,8 +39,8 @@ public sealed partial class DemoViewModel : IRulesListModel
     private ServerProfile? _selected;
     public ServerProfile? Selected { get=>_selected;set{Set(ref _selected,value);Changed(nameof(SelectedName));} }
     private ZapretPreset? _preset;
-    public ZapretPreset SelectedZapretPreset { get=>_preset??Presets[0];set{Set(ref _preset,value);Changed(nameof(ZapretDescription));} }
-    public string SelectedName => Selected?.Name??"Сервер не выбран";
+    public ZapretPreset SelectedZapretPreset { get=>_preset??Presets.FirstOrDefault()??new ZapretPreset("none", "Стратегия не выбрана", "");set{Set(ref _preset,value);Changed(nameof(ZapretDescription));} }
+    public string SelectedName => _connection?.Snapshot.ActiveName ?? Selected?.Name??"Сервер не выбран";
     public string StrategyText { get; set; } = "# Демонстрационные параметры стратегии\n--filter-tcp=443\n--filter-l7=tls\n--example-strategy=ALT11";
     private bool _connected,_zapret,_telegram,_transition,_tun,_global,_favoritesOnly,_zapretFavoritesOnly;
     public bool Connected { get=>_connected;set{Set(ref _connected,value);Changed(nameof(VpnStateTitle));} }
@@ -47,23 +48,23 @@ public sealed partial class DemoViewModel : IRulesListModel
     public bool TelegramProxyRunning { get=>_telegram;set=>Set(ref _telegram,value); }
     public bool VpnTransition { get=>_transition;set=>Set(ref _transition,value); }
     public bool VpnHasError { get; set; }
-    public bool IsBusy=>VpnTransition;
+    public bool IsBusy=>VpnTransition || _working > 0;
     public bool IsTun { get=>_tun;set=>Set(ref _tun,value); }
     public bool IsProxy=>!IsTun;
     public bool IsGlobal { get=>_global;set=>Set(ref _global,value); }
-    public bool CanConfigure=>!IsBusy;public bool CanEditRules=>!IsBusy;public bool CanEditZapret=>!IsBusy;
+    public bool CanConfigure=>IsReady && !IsBusy && (!Connected || AllowLiveConfiguration);public bool CanEditRules=>CanConfigure;public bool CanEditZapret=>_demo && !IsBusy;
     public bool FavoritesOnly { get=>_favoritesOnly;set{Set(ref _favoritesOnly,value);RefreshViews();} }
     public bool ZapretFavoritesOnly { get=>_zapretFavoritesOnly;set{Set(ref _zapretFavoritesOnly,value);RefreshViews();} }
     public string VpnStateTitle=>VpnTransition?"Подключение…":Connected?"VPN подключён":VpnHasError?"Не удалось подключиться":"VPN отключён";
     public string VpnActionTitle=>Connected?"Отключиться":"Подключиться";
     public string ServerCount=>$"Серверов: {Profiles.Count}";
-    public string ServerPingDescription=>"Демонстрационные результаты проверки пинга";
+    public string ServerPingDescription=>_demo ? "Демонстрационные результаты проверки пинга" : "TCP, ICMP или HTTP через mihomo";
     public string ZapretVisibleCount=>$"Стратегий: {Presets.Count}";
     public string ZapretRunLabel=>ZapretEnabled?"Обход включён":"Обход выключен";
     public string ZapretActiveName=>SelectedZapretPreset.DisplayName;
     public string ZapretDescription=>(ZapretEnabled?"Включён · ":"Пресет · ")+ZapretActiveName;
-    public string TelegramProxyStatus=>TelegramProxyRunning?"Включён · Демонстрация":"Выключен";
-    public string TelegramProxyEndpoint=>"127.0.0.1:"+TelegramPortInput;
+    public string TelegramProxyStatus=>TelegramProxyRunning?(_demo ? "Включён · Демонстрация" : "Включён · MTProto → WebSocket"):"Выключен";
+    public string TelegramProxyEndpoint=>"127.0.0.1:"+(_telegramService?.Port.ToString() ?? TelegramPortInput);
     public bool IsServerFavorite(string id)=>_favorites.Contains(id);
     public string ServerPing(string id)=>_pings.GetValueOrDefault(id,"—");
     public void Notice(string text){Message=text;Events.Insert(0,$"{DateTime.Now:HH:mm:ss}  {text}");}
@@ -99,18 +100,25 @@ public sealed partial class DemoViewModel : IRulesListModel
     private async Task SimulateConnection(){VpnTransition=true;await Task.Delay(650);Connected=!Connected;VpnTransition=false;Status=VpnStateTitle;Health="Демонстрационное состояние · сеть не изменяется";}
     private async Task SimulateAuto(){IsAutoRunning=true;AutoStatus="Проверяем демонстрационные варианты…";AutoReviewRequested?.Invoke();await Task.Delay(900);IsAutoRunning=false;AutoStatus="Демонстрационный подбор завершён";AutoBestLabel="Лучший вариант: Flowseal (ALT11)";}
     private async Task SimulateSource(string source){CatalogSourceProgress=source;await Task.Delay(700);CatalogSourceProgress=null;Notice("Демонстрационный каталог обновлён");}
-    public async Task CheckServerPingsAsync(){IsPingingServers=true;for(var i=0;i<Profiles.Count;i++){await Task.Delay(80);_pings[Profiles[i].Id]=(24+i*11)+" мс";Changed(nameof(ServerPing));}IsPingingServers=false;}
-    public Task InitializeAsync()=>Task.CompletedTask;public Task ShutdownAsync()=>Task.CompletedTask;public void Dispose() { }
+    public async Task CheckServerPingsAsync(){if(!_demo){await CheckLivePingsAsync();return;}IsPingingServers=true;for(var i=0;i<Profiles.Count;i++){await Task.Delay(80);_pings[Profiles[i].Id]=(24+i*11)+" мс";Changed(nameof(ServerPing));}IsPingingServers=false;}
+    public Task InitializeAsync(){_startBackground?.Invoke();return Task.CompletedTask;}public Task ShutdownAsync()=>_connection?.DisconnectAsync() ?? Task.CompletedTask;public void Dispose() { _lifetime.Cancel();foreach (var cleanup in _liveCleanup) cleanup();_liveCleanup.Clear(); }
     public void SaveServerPingSettings(ServerPingMode mode,string url,int timeout){if(!Uri.TryCreate(url,UriKind.Absolute,out _))throw new InvalidOperationException("Введите URL.");PingMode=mode;PingUrl=url;PingTimeoutMs=timeout;}
-    public Task ImportAsync(string url,string name){var id=Guid.NewGuid().ToString("N");Subscriptions.Add(new(id,string.IsNullOrWhiteSpace(name)?"Новая подписка":name,url,DateTimeOffset.Now,1,"Срок не указан"));Profiles.Add(new(id+"-1",id,"Новый демонстрационный сервер"));Message="Импортировано: 1 сервер (демонстрация)";return Task.CompletedTask;}
-    public Task UpdateSubscriptionAsync(SubscriptionInfo old,string url,string name){var index=Subscriptions.IndexOf(old);Subscriptions[index]=old with{Url=url,Name=string.IsNullOrWhiteSpace(name)?old.Name:name};Message="Подписка обновлена (демонстрация)";return Task.CompletedTask;}
+    public Task ImportAsync(string url,string name){if(!_demo)return ImportLiveAsync(url,name,null);var id=Guid.NewGuid().ToString("N");Subscriptions.Add(new(id,string.IsNullOrWhiteSpace(name)?"Новая подписка":name,url,DateTimeOffset.Now,1,"Срок не указан"));Profiles.Add(new(id+"-1",id,"Новый демонстрационный сервер"));Message="Импортировано: 1 сервер (демонстрация)";return Task.CompletedTask;}
+    public Task UpdateSubscriptionAsync(SubscriptionInfo old,string url,string name){if(!_demo)return ImportLiveAsync(url,name,old.Id);var index=Subscriptions.IndexOf(old);Subscriptions[index]=old with{Url=url,Name=string.IsNullOrWhiteSpace(name)?old.Name:name};Message="Подписка обновлена (демонстрация)";return Task.CompletedTask;}
     public void SaveStrategyArguments(string text){StrategyText=text;Notice("Демонстрационные параметры сохранены");}
-    public void SaveDomainSet(string name,string[] domains){var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);DomainSets.Add(new(name,domains));Changed(nameof(DomainSets));}
-    public void DeleteDomainSet(string name){var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);}
-    public SiteRule? GetEditableRule(string id)=>_rules.GetValueOrDefault(id);
+    public void SaveDomainSet(string name,string[] domains){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).SaveSet(name,domains);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);DomainSets.Add(new(name,domains));Changed(nameof(DomainSets));}
+    public void DeleteDomainSet(string name){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).DeleteSet(name);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);}
+    public SiteRule? GetEditableRule(string id)=>_ruleBook is not null ? EditableCoreRule(id) : _rules.GetValueOrDefault(id);
     public void ResetEditableRule(string id)=>Notice("Демонстрационное правило сброшено");
     public void SaveSingleConditionRule(string? id,RuleValueKind kind,string value,string direction,int conditionIndex=0)
     {
+        if (!_demo)
+        {
+            var book = _ruleBook ?? throw new InvalidOperationException("Данные не загружены.");
+            var previous = book.State.Rules.FirstOrDefault(rule => rule.Id == id);
+            book.SaveRule(new(id ?? Guid.NewGuid().ToString("N"), CoreKind(kind), value.Trim(), CoreAction(direction), previous?.Enabled ?? true));
+            return;
+        }
         if(string.IsNullOrWhiteSpace(value))throw new InvalidOperationException("Введите значение.");
         id??=Guid.NewGuid().ToString("N");var encoded=kind switch{RuleValueKind.Process=>"process:",RuleValueKind.Ip=>"ip:",RuleValueKind.FullDomain=>"full:",RuleValueKind.Geosite=>"geosite:",RuleValueKind.CustomGeosite=>"sol-set:",RuleValueKind.Keyword=>"keyword:",RuleValueKind.Geoip=>"geoip:",_=>"domain:"};
         var data=new SiteRule(id,value,[encoded+value],direction,true);_rules[id]=data;
@@ -119,13 +127,14 @@ public sealed partial class DemoViewModel : IRulesListModel
             Badge=kind switch { RuleValueKind.Domain=>"DOMAIN", RuleValueKind.FullDomain=>"FULL", RuleValueKind.Geosite=>"GEOSITE", RuleValueKind.CustomGeosite=>"НАБОР", RuleValueKind.Keyword=>"KEYWORD", RuleValueKind.Geoip=>"GEOIP", RuleValueKind.Ip=>"IP", RuleValueKind.Process=>"PROCESS", _=>"ПРАВИЛО" },
             Direction=direction switch { "vpn"=>"PROXY", "direct"=>"DIRECT", "block"=>"BLOCK", "zapret"=>"ZAPRET", "vpn-zapret"=>"AUTO", _=>direction },MatchSummary=kind+", "+value,Toggle=new Command(_=>{row.Enabled=!row.Enabled;_rules[id]=_rules[id] with{Enabled=row.Enabled};Changed(nameof(Rules));}),Delete=new Command(_=>{Rules.Remove(row);_rules.Remove(id);}),MoveUp=new Command(_=>MoveRuleRelative(id,Rules[Math.Max(0,Rules.IndexOf(row)-1)].Id,false)),MoveDown=new Command(_=>MoveRuleRelative(id,Rules[Math.Min(Rules.Count-1,Rules.IndexOf(row)+1)].Id,true))};Rules.Insert(index,row);
     }
-    public void MoveRuleRelative(string id,string target,bool after){var row=Rules.FirstOrDefault(rule=>rule.Id==id);var other=Rules.FirstOrDefault(rule=>rule.Id==target);if(row==null||other==null||row==other)return;Rules.Remove(row);Rules.Insert(Math.Min(Rules.Count,Rules.IndexOf(other)+(after?1:0)),row);}
+    public void MoveRuleRelative(string id,string target,bool after){if(!_demo){SafeRuleChange(()=>_ruleBook!.Move(id,target,after));return;}var row=Rules.FirstOrDefault(rule=>rule.Id==id);var other=Rules.FirstOrDefault(rule=>rule.Id==target);if(row==null||other==null||row==other)return;Rules.Remove(row);Rules.Insert(Math.Min(Rules.Count,Rules.IndexOf(other)+(after?1:0)),row);}
     private static string KindName(RuleValueKind kind)=>kind switch{RuleValueKind.Geosite=>"GEOSITE",RuleValueKind.FullDomain=>"DOMAIN",RuleValueKind.Process=>"PROCESS-NAME",RuleValueKind.Ip=>"IP-CIDR",RuleValueKind.Geoip=>"GEOIP",RuleValueKind.Keyword=>"DOMAIN-KEYWORD",RuleValueKind.CustomGeosite=>"CUSTOM-GEOSITE",_=>"DOMAIN-SUFFIX"};
-    public string ExportRulesYaml()=>"# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action;}))+"\n";
-    public int ValidateRulesYaml(string text)=>ParseYaml(text).Count;
-    public int SaveRulesYaml(string text,string baseline)
+    public string ExportRulesYaml()=>_ruleBook?.Export() ?? "# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action;}))+"\n";
+    public int ValidateRulesYaml(string text)=>_ruleBook?.ValidateDocument(text) ?? ParseYaml(text).Count;
+    public int SaveRulesYaml(string text,string baseline,Guid? revision=null)
     {
         if(baseline!=ExportRulesYaml())throw new InvalidOperationException("Список изменился. Перечитайте правила.");
+        if (_ruleBook is not null) return _ruleBook.SaveDocument(text, revision ?? _ruleBook.Revision);
         var parsed=ParseYaml(text);Rules.Clear();_rules.Clear();
         foreach(var item in parsed){SaveSingleConditionRule(null,item.Kind,item.Value,item.Action);Rules[^1].Enabled=item.Enabled;}
         return parsed.Count;

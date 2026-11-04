@@ -1,0 +1,237 @@
+using Sol.Core.Connections;
+using Sol.Core.Profiles;
+using Sol.Core.Routing;
+using Sol.Core.Diagnostics;
+
+namespace Sol.Presentation;
+
+public sealed partial class ShellViewModel
+{
+    private ProfileCatalog? _catalog;
+    private RuleBook? _ruleBook;
+    private IConnectionService? _connection;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly List<Action> _liveCleanup = [];
+    private Action<Action> _dispatch = action => action();
+    private Action<bool, bool>? _saveModes;
+    private int _working;
+    private Command? _applyRules;
+    private ILatencyProbe? _probe;
+    private CancellationTokenSource? _pingCancellation;
+    private Action? _startBackground;
+    private ITelegramProxy? _telegramService;
+    private IGeoDataCatalog? _geo;
+    private IDomainDiscovery? _domains;
+    public Guid RulesRevision => _ruleBook?.Revision ?? Guid.Empty;
+    public bool IsReady => _demo || _catalog is not null;
+
+    public void AttachLive(ProfileCatalog catalog, RuleBook rules, IConnectionService connection,
+        ILatencyProbe probe, Action<Action> dispatch, Action<bool, bool> saveModes,
+        Func<Sol.Core.Settings.UserPreferences>? preferences = null, Action<Sol.Core.Settings.UserPreferences>? savePreferences = null,
+        Func<Task>? openFolder = null, Action? startBackground = null, ITelegramProxy? telegram = null,
+        Func<string, Task>? openUri = null, Action<string>? copyText = null, IGeoDataCatalog? geo = null, IDomainDiscovery? domains = null)
+    {
+        _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
+        _startBackground = startBackground;
+        _geo = geo;_domains = domains;
+        void CatalogChanged() => Dispatch(SyncCatalog);
+        void RulesChanged() => Dispatch(() => { SyncRules();_applyRules?.Execute(null); });
+        void ConnectionChanged(ConnectionSnapshot state) => Dispatch(() => SyncConnection(state));
+        catalog.Changed += CatalogChanged;rules.Changed += RulesChanged;connection.Changed += ConnectionChanged;
+        _liveCleanup.Add(() => { catalog.Changed -= CatalogChanged;rules.Changed -= RulesChanged;connection.Changed -= ConnectionChanged; });
+        ConnectCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
+        {
+            if (Connected) await connection.DisconnectAsync(_lifetime.Token);
+            else await connection.ConnectAsync(BuildRequest(), ConfirmProxyConflict(), _lifetime.Token);
+        }), ReportError, () => !IsBusy);
+        ChooseCommand = Command.FromAsync(value => RunLiveAsync(async () =>
+        {
+            if (value is not ServerProfile profile) return;
+            await catalog.SelectAsync(profile.Id, _lifetime.Token);
+            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+        }), ReportError, () => CanConfigure);
+        FavoriteCommand = Command.FromAsync(value => value is ServerProfile profile ? catalog.ToggleFavoriteAsync(profile.Id, _lifetime.Token) : Task.CompletedTask, ReportError);
+        DeleteSubscriptionCommand = Command.FromAsync(value => RunLiveAsync(async () =>
+        {
+            if (value is not SubscriptionInfo subscription) return;
+            if (Connected && catalog.State.Profiles.Any(p => p.SubscriptionId == subscription.Id && p.Id == connection.Snapshot.ActiveProfileId))
+                throw new InvalidOperationException("Сначала отключите VPN или выберите сервер другой подписки.");
+            await catalog.DeleteAsync(subscription.Id, _lifetime.Token);
+        }), ReportError, () => CanConfigure);
+        RefreshCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
+        {
+            var count = 0;
+            foreach (var subscription in catalog.State.Subscriptions.Where(s => s.Url.Length > 0).ToArray())
+            { await catalog.ImportAsync(subscription.Url, subscription.Name, subscription.Id, _lifetime.Token);count++; }
+            Notice($"Обновлено подписок: {count}");
+        }), ReportError, () => CanConfigure);
+        CaptureCommand = Command.FromAsync(value => RunLiveAsync(async () =>
+        {
+            var tun = value?.ToString() == "tun";
+            _saveModes(tun, IsGlobal);
+            IsTun = tun;
+            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+        }), ReportError, () => CanConfigure);
+        RoutingCommand = Command.FromAsync(value => RunLiveAsync(async () =>
+        {
+            var global = value?.ToString() == "global";
+            _saveModes(IsTun, global);
+            IsGlobal = global;
+            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+        }), ReportError, () => CanConfigure);
+        _applyRules = Command.FromAsync(_ => RunLiveAsync(async () =>
+        {
+            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+        }), ReportError);
+        RecoverCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
+        { await connection.RestoreAsync(_lifetime.Token); Notice("Восстановление собственных настроек SOL завершено. Чужие изменения сохранены."); }), ReportError, () => !IsBusy);
+        ComponentDiagnosticsCommand = new(_ =>
+        {
+            foreach (var line in connection.RecentLogs) Events.Insert(0, line);
+            Notice(connection.RecentLogs.Count == 0 ? "Журнал ядра пока пуст." : "Добавлены сообщения ядра mihomo.");
+        });
+        DisableUnavailableComponents();
+        if (telegram is not null && preferences is not null && savePreferences is not null)
+            AttachTelegram(telegram, preferences, savePreferences, openUri, copyText);
+        OpenDataCommand = openFolder is null ? new(_ => { }, () => false) : Command.FromAsync(_ => openFolder(), ReportError);
+        if (preferences is not null && savePreferences is not null)
+        {
+            System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
+            {
+                if (args.PropertyName is not (nameof(AllowLiveConfiguration) or nameof(WarnProxyConflict) or nameof(AutoPreferVpn) or nameof(AutoRefreshSubscriptions) or nameof(SubscriptionRefreshMinutes))) return;
+                try
+                {
+                    savePreferences(preferences() with { AllowLiveConfiguration = AllowLiveConfiguration, WarnProxyConflict = WarnProxyConflict,
+                        AutoPreferVpn = AutoPreferVpn, AutoRefreshSubscriptions = AutoRefreshSubscriptions, SubscriptionRefreshMinutes = SubscriptionRefreshMinutes });
+                    if (args.PropertyName == nameof(AutoPreferVpn)) _applyRules?.Execute(null);
+                }
+                catch (Exception failure) { ReportError(failure); }
+            };
+            PropertyChanged += changed;_liveCleanup.Add(() => PropertyChanged -= changed);
+        }
+        CheckCommand = Command.FromAsync(async _ =>
+        { Health = await probe.CheckHttpsAsync(_lifetime.Token) ? "HTTPS доступен через текущую сетевую конфигурацию" : "Проверка HTTPS не пройдена"; }, ReportError);
+        StrategyText = "";FlowsealSourceStatus = AsterlikeSourceStatus = NoobSourceStatus = "Источник не загружен";
+        Message = "";Status = "VPN отключён";Health = "mihomo будет запущен при подключении";
+        ZapretOnlineStatus = "Каталоги ещё не загружены";ZapretSettingsStatus = "Компонент не настроен";
+        AutoStatus = "Подбор не запущен";AutoBestLabel = "";ZapretProbeResult = "Проверки не запускались";
+        TelegramChatResult = TelegramMediaResult = "Проверка не запускалась";
+        SyncCatalog();SyncRules();Changed(null);
+    }
+
+    public void SetStartupError(string message) { VpnHasError = true;Message = message;Status = "Требуется восстановление данных";Changed(null); }
+    private async Task ImportLiveAsync(string input, string name, string? id)
+    {
+        if (_catalog is null) throw new InvalidOperationException("Каталог не загружен.");
+        var count = await _catalog.ImportAsync(input, name, id, _lifetime.Token);
+        SyncCatalog();
+        Notice(id is null ? $"Импортировано серверов: {count}" : $"Подписка обновлена: {count} серверов");
+    }
+    private async Task CheckLivePingsAsync()
+    {
+        if (_pingCancellation is not null) { _pingCancellation.Cancel();return; }
+        if (_probe is null || _catalog is null) return;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _pingCancellation = cancellation;
+        IsPingingServers = true;
+        try
+        {
+            var progress = new Progress<ProfileLatency>(result =>
+            {
+                if (!ReferenceEquals(_pingCancellation, cancellation) || cancellation.IsCancellationRequested || !Profiles.Any(p => p.Id == result.Id)) return;
+                _pings[result.Id] = result.Milliseconds is { } value ? value + " мс" : result.Error ?? "—";
+                Changed(nameof(ServerPing));
+            });
+            await _probe.ProbeAsync(_catalog.State.Profiles.ToArray(), PingMode, PingUrl, PingTimeoutMs, progress, cancellation.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { if (!_lifetime.IsCancellationRequested) ReportError(error); }
+        finally { _pingCancellation = null;IsPingingServers = false; }
+    }
+    private void Dispatch(Action action) { if (!_lifetime.IsCancellationRequested) _dispatch(() => { if (!_lifetime.IsCancellationRequested) action(); }); }
+    private async Task RunLiveAsync(Func<Task> action)
+    {
+        _working++;Changed(null);
+        try { await action(); }
+        finally { _working--;Changed(null); }
+    }
+    private void ReportError(Exception error)
+    {
+        var text = error is InvalidOperationException or IOException or ArgumentException ? error.Message : "Операция SOL не выполнена. Проверьте диагностику.";
+        VpnHasError = _connection?.Snapshot.Phase == ConnectionPhase.Faulted;
+        Notice(text);Changed(null);
+    }
+    private ConnectionRequest BuildRequest()
+    {
+        var catalog = _catalog ?? throw new InvalidOperationException("Каталог не загружен.");
+        var selected = catalog.State.SelectedId ?? throw new InvalidOperationException("Выберите сервер.");
+        return new(catalog.State.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
+            ZapretEnabled, _ruleBook!.State.Rules, _ruleBook.State.DomainSets);
+    }
+    private void SyncCatalog()
+    {
+        if (_catalog is null) return;
+        Profiles.ReplaceAll(_catalog.State.Profiles.Select(p => new ServerProfile(p.Id, p.SubscriptionId, p.Name)));
+        Subscriptions.ReplaceAll(_catalog.State.Subscriptions.Select(s => new SubscriptionInfo(s.Id, s.Name, s.Url, s.UpdatedAt,
+            _catalog.State.Profiles.Count(p => p.SubscriptionId == s.Id), s.ExpiresAt is { } expires ? "до " + expires.ToLocalTime().ToString("dd.MM.yyyy") : "Срок не указан")));
+        _favorites.Clear();foreach (var id in _catalog.State.Favorites) _favorites.Add(id);
+        Selected = Profiles.FirstOrDefault(p => p.Id == _catalog.State.SelectedId);
+        RefreshViews();Changed(null);
+    }
+    private void SyncRules()
+    {
+        if (_ruleBook is null) return;
+        Rules.ReplaceAll(_ruleBook.State.Rules.Select(rule => new Sol.Presentation.Rules.RuleRow
+        {
+            Id = rule.Id, Name = rule.Value, MatchSummary = rule.Kind + ", " + rule.Value, Direction = ActionText(rule.Action),
+            Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", _ => "НАБОР" },
+            Enabled = rule.Enabled,
+            Toggle = new Command(_ => SafeRuleChange(() => _ruleBook.Toggle(rule.Id))),
+            Delete = new Command(_ => SafeRuleChange(() => _ruleBook.Delete(rule.Id))),
+            MoveUp = new Command(_ => MoveCoreRule(rule.Id, -1)), MoveDown = new Command(_ => MoveCoreRule(rule.Id, 1))
+        }));
+        DomainSets.ReplaceAll(_ruleBook.State.DomainSets.Select(set => new CustomDomainSet(set.Name, set.Domains)));
+        Changed(null);
+    }
+    private void SafeRuleChange(Action action) { try { action(); } catch (Exception error) { ReportError(error); } }
+    private void MoveCoreRule(string id, int offset)
+    {
+        var rules = _ruleBook!.State.Rules;
+        var index = Array.FindIndex(rules, r => r.Id == id);
+        if (index < 0) return;
+        SafeRuleChange(() => _ruleBook.Move(id, rules[Math.Clamp(index + offset, 0, rules.Length - 1)].Id, offset > 0));
+    }
+    private void SyncConnection(ConnectionSnapshot state)
+    {
+        Connected = state.Phase == ConnectionPhase.Connected;
+        VpnTransition = state.Phase is ConnectionPhase.Connecting or ConnectionPhase.Disconnecting;
+        VpnHasError = state.Phase == ConnectionPhase.Faulted;
+        Status = VpnStateTitle;
+        Health = Connected ? "Ядро готово · доступность сервера проверяется отдельно" : "Сетевой захват SOL отключён";
+        if (state.Error is { } error) Notice(error);
+        Changed(null);
+    }
+    private void DisableUnavailableComponents()
+    {
+        var unavailable = new Command(_ => { }, () => false);
+        ZapretCommand = ToggleTelegramCommand = AutoCheckCommand = GenerateStrategyCommand = ApplyAutoBestCommand = StopAutoCommand =
+            LoadFlowsealCatalogCommand = LoadAsterlikeCatalogCommand = LoadNoobCatalogCommand = ClearZapretCatalogCommand = RestoreZapretCatalogCommand =
+            CheckTelegramChatCommand = CheckTelegramMediaCommand = ZapretProbeCommand = CheckCommand = ApplyTelegramPortCommand = CopyTelegramCommand = OpenTelegramCommand = unavailable;
+    }
+    public void ReportOperationError(Exception error) => ReportError(error);
+    private static string ActionText(RouteAction action) => action switch { RouteAction.Proxy => "PROXY", RouteAction.Direct => "DIRECT", RouteAction.Zapret => "ZAPRET", RouteAction.Auto => "AUTO", _ => "BLOCK" };
+    private static RouteKind CoreKind(RuleValueKind kind) => kind switch
+    { RuleValueKind.Domain => RouteKind.Domain, RuleValueKind.FullDomain => RouteKind.FullDomain, RuleValueKind.Keyword => RouteKind.Keyword,
+        RuleValueKind.Ip => RouteKind.Ip, RuleValueKind.Geosite => RouteKind.Geosite, RuleValueKind.Geoip => RouteKind.Geoip,
+        RuleValueKind.Process => RouteKind.Process, _ => RouteKind.CustomSet };
+    private static RouteAction CoreAction(string action) => action switch { "vpn" => RouteAction.Proxy, "direct" => RouteAction.Direct, "zapret" => RouteAction.Zapret, "vpn-zapret" => RouteAction.Auto, "block" => RouteAction.Reject, _ => throw new InvalidOperationException("Неизвестное действие правила.") };
+    private static string LegacyAction(RouteAction action) => action switch { RouteAction.Proxy => "vpn", RouteAction.Direct => "direct", RouteAction.Zapret => "zapret", RouteAction.Auto => "vpn-zapret", _ => "block" };
+    private SiteRule? EditableCoreRule(string id)
+    {
+        var rule = _ruleBook!.State.Rules.FirstOrDefault(r => r.Id == id);
+        if (rule is null) return null;
+        var prefix = rule.Kind switch { RouteKind.Domain => "domain:", RouteKind.FullDomain => "full:", RouteKind.Keyword => "keyword:", RouteKind.Ip => "ip:",
+            RouteKind.Geosite => "geosite:", RouteKind.Geoip => "geoip:", RouteKind.Process => "process:", _ => "sol-set:" };
+        return new(rule.Id, rule.Value, [prefix + rule.Value], LegacyAction(rule.Action), rule.Enabled);
+    }
+}

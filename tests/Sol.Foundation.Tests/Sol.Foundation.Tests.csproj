@@ -2,6 +2,7 @@
   <PropertyGroup><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><IsPackable>false</IsPackable><IsTestProject>true</IsTestProject></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sol.Core\Sol.Core.csproj" />
+    <ProjectReference Include="..\..\src\Sol.Presentation\Sol.Presentation.csproj" />
     <ProjectReference Include="..\..\src\Sol.Infrastructure\Sol.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

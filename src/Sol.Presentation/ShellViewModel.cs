@@ -1,11 +1,11 @@
 using Sol.Core.Settings;
-using Sol.Visual.Features.Rules;
+using Sol.Presentation.Rules;
 using System.Collections.ObjectModel;
-using Sol.Visual.Infrastructure;
-namespace Sol.Visual.Demo;
+using Sol.Presentation.Collections;
+namespace Sol.Presentation;
 
 // All actions mutate this in-memory design state; no network, database or OS settings.
-public sealed partial class DemoViewModel : Observable, IDisposable
+public sealed partial class ShellViewModel : Observable, IDisposable
 {
     private bool _AllowLiveConfiguration = true; public bool AllowLiveConfiguration { get => _AllowLiveConfiguration;set { Set(ref _AllowLiveConfiguration, value);RefreshViews(); } }
     public Command ApplyAutoBestCommand { get; private set; } = null!;
@@ -74,8 +74,11 @@ public sealed partial class DemoViewModel : Observable, IDisposable
     private string _ZapretSettingsStatus = ""; public string ZapretSettingsStatus { get => _ZapretSettingsStatus;set { Set(ref _ZapretSettingsStatus, value);RefreshViews(); } }
     private string _ZapretTimestampHint = ""; public string ZapretTimestampHint { get => _ZapretTimestampHint;set { Set(ref _ZapretTimestampHint, value);RefreshViews(); } }
     private bool _ZapretVoice = false; public bool ZapretVoice { get => _ZapretVoice;set { Set(ref _ZapretVoice, value);RefreshViews(); } }
-    public DemoViewModel()
+    private readonly bool _demo;
+    public bool IsDemo => _demo;
+    public ShellViewModel(bool demo = true)
     {
+        _demo = demo;
         ApplyAutoBestCommand = new(_ => Notice("Демонстрационное действие: ApplyAutoBest"));
         ApplyTelegramPortCommand = new(_ => Notice("Демонстрационное действие: ApplyTelegramPort"));
         AutoCheckCommand = new(_ => Notice("Демонстрационное действие: AutoCheck"));
@@ -106,12 +109,12 @@ public sealed partial class DemoViewModel : Observable, IDisposable
         ToggleTelegramCommand = new(_ => Notice("Демонстрационное действие: ToggleTelegram"));
         ZapretCommand = new(_ => Notice("Демонстрационное действие: Zapret"));
         ZapretProbeCommand = new(_ => Notice("Демонстрационное действие: ZapretProbe"));
-        Seed();
-        TelegramProxySecret = "00000000000000000000000000000000";
+        if (demo) Seed();
+        TelegramProxySecret = demo ? "00000000000000000000000000000000" : "";
         Message = "Визуальный проект · демонстрационные данные";
         ServersView = new(Profiles);RulesView = new(Rules);ZapretPresetsView = new(Presets);AutoScoresView = new(Scores);
         ServersView.Filter = item => item is ServerProfile server && (SelectedSubscriptionId == null || server.SubscriptionId == SelectedSubscriptionId) && (!FavoritesOnly || _favorites.Contains(server.Id)) && server.Name.Contains(Search, StringComparison.OrdinalIgnoreCase);
-        ServersView.CustomSort = new DemoServerComparer(_favorites);
+        ServersView.CustomSort = new ServerDisplayComparer(_favorites);
         RulesView.Filter = item => item is RuleRow rule && (rule.Name + rule.MatchSummary).Contains(RuleSearch, StringComparison.OrdinalIgnoreCase);
         ZapretPresetsView.Filter = item => item is ZapretPreset preset && (!ZapretFavoritesOnly || _strategyFavorites.Contains(preset.Id)) && preset.DisplayName.Contains(ZapretSearch, StringComparison.OrdinalIgnoreCase);
         ConnectCommand = new(_ => _ = SimulateConnection());
@@ -138,5 +141,11 @@ public sealed partial class DemoViewModel : Observable, IDisposable
         FlowsealSourceStatus = AsterlikeSourceStatus = NoobSourceStatus = "Сохранённые стратегии доступны офлайн";
         ZapretSettingsStatus = "Параметры сохранены в памяти";ZapretTimestampHint = "Подсказка для выбранной стратегии";ZapretProbeResult = "Проверки ещё не запускались";
         TelegramChatResult = TelegramMediaResult = "Не проверено";
+        if (!demo)
+        {
+            DisableUnavailableComponents();
+            ConnectCommand = RefreshCommand = DeleteSubscriptionCommand = ChooseCommand = new(_ => { }, () => false);
+            Message = "";
+        }
     }
 }

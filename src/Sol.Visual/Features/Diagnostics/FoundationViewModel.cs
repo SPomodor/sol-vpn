@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Sol.Core.Diagnostics;
 using Sol.Core.Settings;
+using Sol.Core.Connections;
 
 namespace Sol.Visual.Features.Diagnostics;
 
@@ -13,6 +14,9 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
     private PreferencesSnapshot _snapshot = new(Guid.Empty, new());
     private CancellationTokenSource? _check;
     private bool _disposed;
+    private Func<ControllerAccess?>? _controller;
+    public bool HasManagedController => _controller?.Invoke() is not null;
+    public void UseManagedController(Func<ControllerAccess?> controller) => _controller = controller;
     public event PropertyChangedEventHandler? PropertyChanged;
     public UserPreferences Preferences => _snapshot.Value;
     public bool CanSave { get; private set; }
@@ -54,7 +58,8 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
         Changed();
         try
         {
-            var result = await _diagnostics.CheckAsync(snapshot.Value.ControllerPort, snapshot.Value.ControllerSecret, check.Token);
+            var active = _controller?.Invoke();
+            var result = await _diagnostics.CheckAsync(active?.Port ?? snapshot.Value.ControllerPort, active?.Secret ?? snapshot.Value.ControllerSecret, check.Token);
             if (_disposed || check.IsCancellationRequested || snapshot.Revision != _snapshot.Revision) return;
             EngineStatus = result.Status switch
             {

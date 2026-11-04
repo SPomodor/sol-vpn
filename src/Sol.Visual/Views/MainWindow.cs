@@ -3,14 +3,14 @@ using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Sol.Visual.Demo;
+using Sol.Presentation;
 using Windows.Graphics;
 
 namespace Sol.Visual;
 
 public sealed partial class MainWindow : Window
 {
-    public DemoViewModel Model { get; }
+    public ShellViewModel Model { get; }
     private readonly Infrastructure.FoundationRuntime _foundation;
     private readonly Grid _root = new();
     private readonly NavigationView _navigation = new();
@@ -26,18 +26,37 @@ public sealed partial class MainWindow : Window
     public MainWindow(bool preview)
     {
         _preview = false;
-        Title = "SOL · Визуальный проект";
+        Title = "SOL";
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new SizeInt32(1160, 840));
         var startupArgs = Environment.GetCommandLineArgs();
+        var liveCapture = startupArgs.FirstOrDefault(arg => arg.StartsWith("--capture-live="))?[15..];
         var demo = preview || startupArgs.Contains("--demo") || startupArgs.Any(arg =>
             arg.StartsWith("--capture=") || arg.StartsWith("--capture-headers=") || arg.StartsWith("--state=") || arg.StartsWith("--dialog="));
-        _foundation = new Infrastructure.FoundationRuntime(demo);
-        Model = new DemoViewModel();
+        _foundation = new Infrastructure.FoundationRuntime(demo, liveCapture is null ? null : Path.Combine(Path.GetFullPath(liveCapture), "data", Guid.NewGuid().ToString("N")));
+        Model = new ShellViewModel(demo);
         var preferences = _foundation.Model.Preferences;
         Model.PingMode = preferences.PingMode;
         Model.PingUrl = preferences.PingUrl;
         Model.PingTimeoutMs = preferences.PingTimeoutMs;
+        Model.IsTun = preferences.UseTun;
+        Model.IsGlobal = preferences.GlobalRouting;
+        Model.AllowLiveConfiguration = preferences.AllowLiveConfiguration;
+        Model.WarnProxyConflict = preferences.WarnProxyConflict;
+        Model.AutoPreferVpn = preferences.AutoPreferVpn;
+        Model.AutoRefreshSubscriptions = preferences.AutoRefreshSubscriptions;
+        Model.SubscriptionRefreshMinutes = preferences.SubscriptionRefreshMinutes;
+        if (_foundation.Live is { } live)
+        {
+            Model.AttachLive(live.Profiles, live.Routing, live.Connection, live.Probe, action => DispatcherQueue.TryEnqueue(() => action()),
+                (tun, global) => _foundation.Model.SavePreferences(_foundation.Model.Preferences with { UseTun = tun, GlobalRouting = global }),
+                () => _foundation.Model.Preferences, value => _foundation.Model.SavePreferences(value),
+                async () => { await Windows.System.Launcher.LaunchFolderPathAsync(_foundation.DataDirectory); }, live.StartBackground,
+                telegram: live.Telegram, openUri: async value => { await Windows.System.Launcher.LaunchUriAsync(new Uri(value)); },
+                copyText: value => Infrastructure.Clipboard.SetText(value), geo: live.Geo, domains: live.Domains);
+            live.Notice += text => DispatcherQueue.TryEnqueue(() => Model.Notice(text));
+        }
+        if (_foundation.StartupError is { } startupError) Model.SetStartupError(startupError);
         _root.RequestedTheme = LoadTheme();
         if (Enum.TryParse<ElementTheme>(Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--theme="))?[8..], true, out var previewTheme)) _root.RequestedTheme = previewTheme;
         Content = _root;
@@ -81,10 +100,11 @@ public sealed partial class MainWindow : Window
         if (!_items.ContainsKey(page)) page = "home";
         var tab = args.FirstOrDefault(a=>a.StartsWith("--tab="))?[6..];
         if(tab != null) { if(page=="servers")_serversTab=tab;else if(page=="zapret")_dpiTab=tab;else if(page=="domains")_domainsTab=tab; }
-        Model.ApplyDisplayState(args.FirstOrDefault(a=>a.StartsWith("--state="))?[8..] ?? "default");
+        if (demo) Model.ApplyDisplayState(args.FirstOrDefault(a=>a.StartsWith("--state="))?[8..] ?? "default");
         Model.Page = page;Navigate(page);
         _root.Loaded += async (_, _) =>
         {
+            if (liveCapture is not null) { await CaptureLiveAsync(Path.GetFullPath(liveCapture));return; }
             var headerCapture = args.FirstOrDefault(a => a.StartsWith("--capture-headers="))?[18..];
             if (headerCapture != null) { await CaptureCompactHeadersAsync(Path.GetFullPath(headerCapture));return; }
             var capture = args.FirstOrDefault(a => a.StartsWith("--capture="))?[10..];
@@ -147,23 +167,27 @@ public sealed partial class MainWindow : Window
     }
     private async Task ConnectAsync()
     {
-        if (_preview) return;
-        if (Model.Selected == null && !Model.Connected) { _serversTab = "Подписки";Model.Page = "servers";return; }
-        if (!Model.ConnectCommand.CanExecute(null)) return;
-        var approved = false;
-        if (!Model.Connected && Model.IsProxy && Model.WarnProxyConflict && Model.ShowProxyConflict)
+        try
         {
-            approved = await ProxyConflictDialogAsync();
-            if (!approved) return;
+            if (_preview) return;
+            if (Model.Selected == null && !Model.Connected) { _serversTab = "Подписки";Model.Page = "servers";return; }
+            if (!Model.ConnectCommand.CanExecute(null)) return;
+            var approved = !Model.WarnProxyConflict;
+            if (!Model.Connected && Model.IsProxy && Model.WarnProxyConflict && Model.ShowProxyConflict)
+            {
+                approved = await ProxyConflictDialogAsync();
+                if (!approved) return;
+            }
+            Model.ConfirmProxyConflict = () => approved;
+            try { Model.ConnectCommand.Execute(null);await Model.ConnectCommand.Execution; }
+            finally { Model.ConfirmProxyConflict = () => false; }
         }
-        Model.ConfirmProxyConflict = () => approved;
-        Model.ConnectCommand.Execute(null);
-        Model.ConfirmProxyConflict = () => false;
+        catch (Exception error) { Model.ReportOperationError(error); }
     }
     private static void ApplyTitleBarTheme(Window window, ElementTheme theme)
         => window.AppWindow.TitleBar.PreferredTheme = theme == ElementTheme.Dark
             ? Microsoft.UI.Windowing.TitleBarTheme.Dark : Microsoft.UI.Windowing.TitleBarTheme.Light;
-    private Button Command(string label, Sol.Visual.Demo.Command command, object? parameter = null, bool accent = false)
+    private Button Command(string label, Sol.Presentation.Command command, object? parameter = null, bool accent = false)
     {
         var button = new Button { Content = label, MinHeight = 36, Command = _preview ? null : command, CommandParameter = parameter };
         if (_preview) button.IsEnabled = false;
@@ -191,7 +215,7 @@ public sealed partial class MainWindow : Window
         });
         var demoNote = Text(_foundation.IsDemo
             ? "Демонстрационный режим · изменения действуют до перезапуска"
-            : "Сетевые действия пока демонстрационные · настройки API и пинга сохраняются", "Caption");
+            : "mihomo · данные сохраняются в профиле Windows", "Caption");
         demoNote.Margin = new(0, 8, 0, 0);body.Children.Add(feedback);
         body.Children.Add(demoNote);
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -246,7 +270,7 @@ public sealed partial class MainWindow : Window
         control.Click += (_, _) => { if (!syncing) write(control.IsChecked == true); };
         Watch(() => { syncing = true;control.IsChecked = read();control.IsEnabled = !_preview && !Model.IsBusy;syncing = false; });return control;
     }
-    private ToggleSwitch Toggle(string name, Func<bool> read, Sol.Visual.Demo.Command command)
+    private ToggleSwitch Toggle(string name, Func<bool> read, Sol.Presentation.Command command)
     {
         var toggle = new ToggleSwitch { OnContent = "Включён", OffContent = "Выключен", IsOn = read() };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, name);

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'src\Sol.Visual'
 $project = Get-Content -LiteralPath (Join-Path $source 'Sol.Visual.csproj') -Raw
 [xml]$projectXml = $project
-$allowed = @('..\Sol.Core\Sol.Core.csproj', '..\Sol.Infrastructure\Sol.Infrastructure.csproj')
+$allowed = @('..\Sol.Core\Sol.Core.csproj', '..\Sol.Infrastructure\Sol.Infrastructure.csproj', '..\Sol.Presentation\Sol.Presentation.csproj')
 foreach ($reference in $projectXml.Project.ItemGroup.ProjectReference) {
     if ($reference -and $reference.Include -notin $allowed) { throw ('Unexpected UI project reference: ' + $reference.Include) }
 }

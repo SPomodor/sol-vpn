@@ -10,12 +10,33 @@ internal sealed class FoundationRuntime : IDisposable
     private readonly MihomoDiagnostics _diagnostics = new();
     public FoundationViewModel Model { get; }
     public bool IsDemo { get; }
-    public FoundationRuntime(bool demo)
+    public Sol.Infrastructure.DesktopServices? Live { get; }
+    public string? StartupError { get; }
+    public string DataDirectory { get; }
+    public FoundationRuntime(bool demo, string? dataDirectory = null)
     {
         IsDemo = demo;
-        IPreferencesStore store = demo ? new MemoryPreferencesStore() : new ProtectedPreferencesStore(
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state"));
+        dataDirectory ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");
+        DataDirectory = dataDirectory;
+        IPreferencesStore store = demo ? new MemoryPreferencesStore() : new ProtectedPreferencesStore(dataDirectory);
         Model = new FoundationViewModel(store, _diagnostics, demo);
+        if (!demo && Model.CanSave)
+        {
+            try
+            {
+                Live = new Sol.Infrastructure.DesktopServices(
+                    dataDirectory,
+                    AppContext.BaseDirectory, () => Model.Preferences);
+                Model.UseManagedController(() => Live.Connection.Controller);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or ArgumentException)
+            { StartupError = "Данные SOL не прочитаны. Исходные файлы сохранены; восстановите их перед подключением."; }
+        }
+        else if (!demo) StartupError = Model.StorageStatus;
     }
-    public void Dispose() { Model.Dispose(); _diagnostics.Dispose(); }
+    public void Dispose()
+    {
+        try { Live?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        finally { Model.Dispose(); _diagnostics.Dispose(); }
+    }
 }

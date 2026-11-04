@@ -1,0 +1,50 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Sol.Core.Connections;
+
+namespace Sol.Infrastructure.Mihomo;
+
+public sealed class MihomoControl : IMihomoControl, IDisposable
+{
+    private readonly HttpClient _client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(3), MaxResponseHeadersLength = 16 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
+    public async Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(port, secret, HttpMethod.Put, "/proxies/PROXY", new { name = engineName }, 5000, cancellationToken);
+    }
+    public async Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(port, secret, HttpMethod.Patch, "/configs", new { tun = new { enable = enabled } }, 5000, cancellationToken);
+    }
+    public async Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken)
+    {
+        var path = $"/proxies/{Uri.EscapeDataString(engineName)}/delay?url={Uri.EscapeDataString(url)}&timeout={timeoutMs}";
+        using var response = await SendAsync(port, secret, HttpMethod.Get, path, null, timeoutMs + 2000, cancellationToken);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (text.Length > 4096) throw new InvalidOperationException("Недопустимый ответ проверки задержки.");
+        using var json = JsonDocument.Parse(text);
+        if (!json.RootElement.TryGetProperty("delay", out var delay) || !delay.TryGetInt32(out var value) || value < 0)
+            throw new InvalidOperationException("mihomo не вернул задержку сервера.");
+        return value;
+    }
+    private async Task<HttpResponseMessage> SendAsync(int port, string secret, HttpMethod method, string path, object? body, int timeoutMs, CancellationToken token)
+    {
+        if (port is < 1 or > 65535 || secret.Any(char.IsControl)) throw new ArgumentException("Некорректный контроллер.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(timeoutMs);
+        using var request = new HttpRequestMessage(method, $"http://127.0.0.1:{port}" + path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        try
+        {
+            var response = await _client.SendAsync(request, HttpCompletionOption.ResponseContentRead, deadline.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            { var code = (int)response.StatusCode; response.Dispose(); throw new InvalidOperationException($"API mihomo вернул HTTP {code}."); }
+            return response;
+        }
+        catch (HttpRequestException) { throw new InvalidOperationException("Потеряна связь с API mihomo."); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new InvalidOperationException("API mihomo не ответил вовремя."); }
+    }
+    public void Dispose() => _client.Dispose();
+}

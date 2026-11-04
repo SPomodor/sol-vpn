@@ -1,0 +1,33 @@
+using Sol.Core.Profiles;
+using Sol.Core.Routing;
+
+namespace Sol.Core.Connections;
+
+public enum CaptureMode { SystemProxy, Tun, LocalOnly }
+public enum ConnectionPhase { Disconnected, Connecting, Connected, Disconnecting, Faulted }
+public sealed record ConnectionSnapshot(ConnectionPhase Phase, string? ActiveProfileId = null, string? ActiveName = null, string? Error = null);
+public sealed record ControllerAccess(int Port, string Secret)
+{
+    public override string ToString() => $"ControllerAccess {{ Port = {Port}, Secret = [redacted] }}";
+}
+public sealed record ConnectionRequest(IReadOnlyList<ProxyProfile> Profiles, string SelectedId, CaptureMode Capture,
+    bool Global, bool PreferVpn, bool ZapretRunning, IReadOnlyList<RouteRule> Rules, IReadOnlyList<DomainSet> DomainSets);
+public interface IConnectionService : IAsyncDisposable
+{
+    ConnectionSnapshot Snapshot { get; }
+    event Action<ConnectionSnapshot>? Changed;
+    bool HasProxyConflict { get; }
+    bool HasProxyRecovery { get; }
+    ControllerAccess? Controller { get; }
+    Task ConnectAsync(ConnectionRequest request, bool allowProxyReplacement, CancellationToken cancellationToken);
+    Task SwitchAsync(ConnectionRequest request, CancellationToken cancellationToken);
+    Task DisconnectAsync(CancellationToken cancellationToken = default);
+    Task RestoreAsync(CancellationToken cancellationToken = default);
+    IReadOnlyList<string> RecentLogs { get; }
+}
+public interface IMihomoControl
+{
+    Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken);
+    Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken);
+    Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken);
+}

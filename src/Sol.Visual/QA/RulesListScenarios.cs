@@ -1,5 +1,5 @@
 using Microsoft.UI.Xaml.Controls;
-using Sol.Visual.Features.Rules;
+using Sol.Presentation.Rules;
 using static Sol.Visual.Shared.UiElements;
 
 namespace Sol.Visual;

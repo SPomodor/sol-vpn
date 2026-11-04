@@ -9,5 +9,6 @@ public interface IMihomoEngine : IAsyncDisposable
     event Action<EngineSnapshot>? Changed;
     IReadOnlyList<string> RecentLogs { get; }
     Task StartAsync(string configuration, int controllerPort, string secret, CancellationToken cancellationToken);
+    Task ValidateAsync(string configuration, string secret, CancellationToken cancellationToken);
     Task StopAsync(CancellationToken cancellationToken = default);
 }

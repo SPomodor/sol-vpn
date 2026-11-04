@@ -24,7 +24,7 @@ public sealed class EngineDiagnosticsView : ContentControl
                 XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = "Локальный API mihomo",
                 Content = Stack(Text("Адрес: 127.0.0.1. Настройте такой же порт и secret в mihomo.", "Caption"), port, secret, error),
                 PrimaryButtonText = "Сохранить", CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Close,
-                IsPrimaryButtonEnabled = model.CanSave
+                IsPrimaryButtonEnabled = model.CanSave && !model.HasManagedController
             };
             dialog.PrimaryButtonClick += (_, args) =>
             {

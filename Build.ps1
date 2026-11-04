@@ -23,6 +23,9 @@ $null = New-Item -ItemType Directory -Path $engineDirectory -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'artifacts\engines\mihomo\mihomo.exe') -Destination (Join-Path $engineDirectory 'mihomo.exe') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\mihomo.json') -Destination $engineDirectory -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\LICENSE.mihomo.txt') -Destination $engineDirectory -Force
+$licenseDirectory = Join-Path $destination 'licenses'
+$null = New-Item -ItemType Directory -Path $licenseDirectory -Force
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\Sol.Infrastructure\Community') -Filter '*LICENSE.txt' -File | Copy-Item -Destination $licenseDirectory -Force
 $manifestDirectory = Join-Path $PSScriptRoot 'artifacts'
 $null = New-Item -ItemType Directory -Path $manifestDirectory -Force
 [System.IO.File]::WriteAllText((Join-Path $manifestDirectory 'current-build.txt'), $executable, [System.Text.Encoding]::UTF8)

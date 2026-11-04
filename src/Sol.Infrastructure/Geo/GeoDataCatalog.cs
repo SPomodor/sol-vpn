@@ -1,0 +1,126 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Sol.Core.Connections;
+using Sol.Core.Routing;
+using Sol.Infrastructure.Windows;
+
+namespace Sol.Infrastructure.Geo;
+
+public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
+{
+    private readonly string _directory;
+    private readonly SemaphoreSlim _gate = new(1);
+    private readonly HttpClient _client = new(new SocketsHttpHandler { UseCookies = false, AutomaticDecompression = DecompressionMethods.All })
+        { Timeout = TimeSpan.FromMinutes(2), MaxResponseContentBufferSize = 1024 * 1024 };
+    public GeoDataCatalog(string directory)
+    { _directory = Path.GetFullPath(directory);_client.DefaultRequestHeaders.UserAgent.ParseAdd("SOL/1.0"); }
+
+    public async Task<IReadOnlyList<string>> GetTagsAsync(bool ip, bool update, CancellationToken cancellationToken)
+    {
+        var name = ip ? "geoip.dat" : "geosite.dat";
+        await EnsureAsync([name], update, cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await Task.Run(() => GeoDataIndex.Read(Path.Combine(_directory, name)), cancellationToken).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+    public async Task<IReadOnlyList<GeoDomainEntry>> GetDomainsAsync(string tag, CancellationToken cancellationToken)
+    {
+        await EnsureAsync(["geosite.dat"], false, cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await Task.Run(() => GeoSiteDomains.Read(Path.Combine(_directory, "geosite.dat"), tag).Select(d => new GeoDomainEntry(d.Type, d.Value)).ToArray(), cancellationToken).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+    public async Task PrepareAsync(string engineDirectory, ConnectionRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Global) return;
+        var files = new List<string>();
+        if (request.Rules.Any(rule => rule.Enabled && rule.Kind == RouteKind.Geosite)) files.Add("geosite.dat");
+        if (request.Rules.Any(rule => rule.Enabled && rule.Kind == RouteKind.Geoip)) files.Add("geoip.dat");
+        if (files.Count == 0) return;
+        await EnsureAsync(files, false, cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            PrivateDirectory.Create(engineDirectory);
+            foreach (var name in files) File.Copy(Path.Combine(_directory, name), Path.Combine(engineDirectory, name), overwrite: true);
+        }
+        finally { _gate.Release(); }
+    }
+    private async Task EnsureAsync(IReadOnlyList<string> names, bool update, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            var manifest = ReadManifest();
+            var needed = new List<string>();
+            foreach (var name in names)
+            {
+                var path = Path.Combine(_directory, name);
+                var valid = false;
+                if (manifest.TryGetValue(name, out var hash) && File.Exists(path) && new FileInfo(path).Length is > 0 and < 64000000)
+                {
+                    await using var file = File.OpenRead(path);
+                    valid = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).Equals(hash, StringComparison.OrdinalIgnoreCase);
+                }
+                if (update || !valid) needed.Add(name);
+            }
+            if (needed.Count == 0) return;
+            using var response = await _client.GetAsync("https://api.github.com/repos/MetaCubeX/meta-rules-dat/releases/latest", cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            using var metadata = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var assets = metadata.RootElement.GetProperty("assets").EnumerateArray().ToArray();
+            foreach (var name in needed)
+            {
+                var asset = assets.FirstOrDefault(item => item.GetProperty("name").GetString() == name);
+                if (asset.ValueKind == JsonValueKind.Undefined) throw new InvalidOperationException("В официальном релизе отсутствует геофайл.");
+                var digest = asset.GetProperty("digest").GetString();
+                var size = asset.GetProperty("size").GetInt64();
+                var url = asset.GetProperty("browser_download_url").GetString();
+                if (digest is null || !digest.StartsWith("sha256:") || digest.Length != 71 || size is <= 0 or > 64000000 ||
+                    url is null || !url.StartsWith("https://github.com/MetaCubeX/meta-rules-dat/releases/download/", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Некорректные метаданные геофайла.");
+                var temporary = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".tmp");
+                try
+                {
+                    using var download = await _client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    download.EnsureSuccessStatusCode();
+                    if (download.RequestMessage?.RequestUri?.Scheme != "https") throw new InvalidOperationException("Недопустимое перенаправление геофайла.");
+                    await using (var input = await download.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+                    await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        var buffer = new byte[65536];long total = 0;int count;
+                        while ((count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                        {
+                            total += count;
+                            if (total > size) throw new InvalidOperationException("Размер геофайла не совпадает с релизом.");
+                            await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                        }
+                        if (total != size) throw new InvalidOperationException("Геофайл загружен не полностью.");
+                        output.Flush(flushToDisk: true);
+                    }
+                    await using (var file = File.OpenRead(temporary))
+                        if (!Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).Equals(digest[7..], StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Контрольная сумма геофайла не совпадает.");
+                    File.Move(temporary, Path.Combine(_directory, name), overwrite: true);
+                    manifest[name] = digest[7..];
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }
+            var manifestPath = Path.Combine(_directory, "manifest.json");
+            var candidate = manifestPath + ".tmp";
+            await File.WriteAllTextAsync(candidate, JsonSerializer.Serialize(manifest), cancellationToken).ConfigureAwait(false);
+            File.Move(candidate, manifestPath, overwrite: true);
+        }
+        catch (HttpRequestException) { throw new InvalidOperationException("Не удалось загрузить официальную географическую базу. Проверьте доступ к GitHub."); }
+        finally { _gate.Release(); }
+    }
+    private Dictionary<string, string> ReadManifest()
+    {
+        var path = Path.Combine(_directory, "manifest.json");
+        try { return File.Exists(path) && new FileInfo(path).Length < 16384 ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? [] : []; }
+        catch (Exception failure) when (failure is IOException or JsonException) { return []; }
+    }
+    public void Dispose() => _client.Dispose();
+}

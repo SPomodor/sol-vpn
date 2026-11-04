@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sol.Core\Sol.Core.csproj" />
+    <ProjectReference Include="..\Sol.Presentation\Sol.Presentation.csproj" />
     <ProjectReference Include="..\Sol.Infrastructure\Sol.Infrastructure.csproj" />
   </ItemGroup>
   <Target Name="CopyUnpackagedResources" AfterTargets="Publish">

@@ -45,17 +45,19 @@ public static class MihomoConfiguration
                 };
                 if (rule.Kind == RouteKind.CustomSet)
                 {
-                    var set = sets?.FirstOrDefault(s => s.Name == rule.Value) ?? throw new InvalidOperationException("Не найден пользовательский набор доменов.");
+                    var set = sets?.FirstOrDefault(s => s.Name.Equals(rule.Value, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidOperationException("Не найден пользовательский набор доменов.");
                     foreach (var domain in set.Domains)
                     {
                         if (string.IsNullOrWhiteSpace(domain) || domain.Contains(',') || domain.Any(char.IsControl)) throw new InvalidOperationException("Недопустимый домен в наборе.");
-                        routeLines.Add($"DOMAIN-SUFFIX,{domain},{action}");
+                        var full = domain.StartsWith("full:", StringComparison.OrdinalIgnoreCase);
+                        var value = RuleInput.NormalizeValue(full ? RouteKind.FullDomain : RouteKind.Domain, domain);
+                        routeLines.Add($"{(full ? "DOMAIN" : "DOMAIN-SUFFIX")},{value},{action}");
                     }
                 }
                 else
                 {
                     var kind = rule.Kind switch { RouteKind.Domain => "DOMAIN-SUFFIX", RouteKind.FullDomain => "DOMAIN", RouteKind.Keyword => "DOMAIN-KEYWORD",
-                        RouteKind.Ip => rule.Value.Contains(':') ? "IP-CIDR6" : "IP-CIDR", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS-NAME", _ => throw new InvalidOperationException("Неизвестный тип правила.") };
+                        RouteKind.Ip => rule.Value.Contains(':') ? "IP-CIDR6" : "IP-CIDR", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => rule.Value.Contains('/') || rule.Value.Contains('\\') ? "PROCESS-PATH" : "PROCESS-NAME", _ => throw new InvalidOperationException("Неизвестный тип правила.") };
                     routeLines.Add($"{kind},{rule.Value},{action}" + (rule.Kind == RouteKind.Ip ? ",no-resolve" : ""));
                 }
             }
@@ -67,6 +69,7 @@ public static class MihomoConfiguration
             ["external-controller"] = $"127.0.0.1:{options.ControllerPort}", ["secret"] = options.Secret,
             // Global UI mode means one catch-all policy; rule mode preserves the ordered overrides.
             ["mode"] = "rule", ["log-level"] = "info", ["ipv6"] = false, ["find-process-mode"] = "strict",
+            ["geodata-mode"] = true,
             ["proxies"] = proxies,
             ["proxy-groups"] = new JsonArray(new JsonObject { ["name"] = "PROXY", ["type"] = "select", ["proxies"] = new JsonArray(names) }),
             ["rules"] = new JsonArray(routeLines.Select(line => (JsonNode?)JsonValue.Create(line)).ToArray()),

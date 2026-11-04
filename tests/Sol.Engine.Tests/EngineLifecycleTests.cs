@@ -5,11 +5,23 @@ using System.Text.Json;
 using Sol.Core.Diagnostics;
 using Sol.Core.Engines;
 using Sol.Infrastructure.Mihomo;
+using Sol.Core.Connections;
+using Sol.Core.Settings;
 
 namespace Sol.Engine.Tests;
 
 public sealed class EngineLifecycleTests : IDisposable
 {
+    private sealed class NoSystemAccess : ISystemProxySettings
+    {
+        public SystemProxyState Read() => throw new InvalidOperationException("Test must never read Windows proxy settings.");
+        public void Write(SystemProxyState state) => throw new InvalidOperationException("Test must never change Windows proxy settings.");
+    }
+    private sealed class EmptyJournal : IProxyJournalStore
+    {
+        public ProxyJournalSnapshot Load() => new(Guid.Empty, new());
+        public ProxyJournalSnapshot Save(ProxyJournal value, Guid revision) => throw new InvalidOperationException("Local-only test must not acquire a system proxy lease.");
+    }
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "SOL.Engine.Tests", Guid.NewGuid().ToString("N"));
     private static string Binary
     {
@@ -98,6 +110,28 @@ public sealed class EngineLifecycleTests : IDisposable
         await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
         await engine.StartAsync(configuration, port, secret, default);
         Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
+    }
+
+    [Fact]
+    public async Task RealConnectionCanSwitchServersWithoutRestartingEngineOrTouchingSystemProxy()
+    {
+        var data = new Sol.Infrastructure.Profiles.ProxyImporter().Parse("socks5://127.0.0.1:1080#Isolated")[0];
+        Sol.Core.Profiles.ProxyProfile[] profiles = [new("one", "local", "One", data.Parameters), new("two", "local", "Two", data.Parameters)];
+        using var diagnostics = new MihomoDiagnostics();
+        using var control = new MihomoControl();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        var proxy = new SystemProxyCoordinator(new NoSystemAccess(), new EmptyJournal(), new(Guid.NewGuid(), 0, DateTimeOffset.UtcNow), _ => false);
+        var preferences = new UserPreferences { ControllerPort = FreePort(), MixedPort = FreePort() };
+        await using var connection = new MihomoConnectionService(engine, control, proxy, () => preferences, () => false);
+        var request = new ConnectionRequest(profiles, "one", CaptureMode.LocalOnly, false, true, false, [], []);
+        await connection.ConnectAsync(request, false, default);
+        Assert.Equal(ConnectionPhase.Connected, connection.Snapshot.Phase);
+        var pid = engine.Snapshot.ProcessId;
+        await connection.SwitchAsync(request with { SelectedId = "two" }, default);
+        Assert.Equal("two", connection.Snapshot.ActiveProfileId);
+        Assert.Equal(pid, engine.Snapshot.ProcessId);
+        await connection.DisconnectAsync();
+        Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
     }
 
     [Fact]

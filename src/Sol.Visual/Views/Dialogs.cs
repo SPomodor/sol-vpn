@@ -2,7 +2,7 @@ using static Sol.Visual.Shared.UiElements;
 
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Sol.Visual.Demo;
+using Sol.Presentation;
 
 namespace Sol.Visual;
 
@@ -34,28 +34,42 @@ public sealed partial class MainWindow
     {
         if (!Model.CanConfigure) return;
         var name = new TextBox { Header = "Название", Text = existing?.Name ?? "", PlaceholderText = "Название из подписки", MaxLength = 80 };
-        var url = new TextBox { Header = "HTTPS-ссылка подписки", Text = existing?.Url ?? "", TextWrapping = TextWrapping.NoWrap, AcceptsReturn = false };
+        var url = new TextBox { Header = Model.IsDemo ? "HTTPS-ссылка подписки" : "HTTPS-ссылка, URI или конфигурация mihomo", Text = existing?.Url ?? "",
+            TextWrapping = Model.IsDemo ? TextWrapping.NoWrap : TextWrapping.Wrap, AcceptsReturn = !Model.IsDemo, MaxHeight = 180, MaxLength = 5 * 1024 * 1024 };
         var error = Text("", "InlineError");error.Visibility = Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         void ShowError(string message) { error.Style = Style("InlineError");error.Text = message;error.Visibility = Visibility.Visible; }
-        var fields = Stack(name, url, error);fields.Width = Math.Clamp(_root.XamlRoot.Size.Width - 96, 240, 420);
+        var fields = Stack(name, url, error);
+        if (!Model.IsDemo) fields.Children.Insert(2, Button("Открыть файл конфигурации…", async () =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                foreach (var extension in new[] { ".yaml", ".yml", ".json", ".txt" }) picker.FileTypeFilter.Add(extension);
+                var file = await picker.PickSingleFileAsync();
+                if (file is null) return;
+                var properties = await file.GetBasicPropertiesAsync();
+                if (properties.Size > 5 * 1024 * 1024) throw new InvalidOperationException("Файл превышает 5 МБ.");
+                url.Text = await Windows.Storage.FileIO.ReadTextAsync(file);
+            }
+            catch (Exception) { ShowError("Не удалось открыть файл конфигурации."); }
+        }));fields.Width = Math.Clamp(_root.XamlRoot.Size.Width - 96, 240, 420);
         var dialog = Dialog(existing == null ? "Добавить подписку" : "Изменить подписку", fields, "Загрузить и сохранить");
         dialog.IsPrimaryButtonEnabled = !_preview;
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             e.Cancel = true;
-            try { if (!Uri.TryCreate(url.Text, UriKind.Absolute, out var demoUri)) throw new InvalidOperationException("Введите ссылку для примера."); }
+            try { if (string.IsNullOrWhiteSpace(url.Text) || (Model.IsDemo && !Uri.TryCreate(url.Text, UriKind.Absolute, out var parsedSubscriptionUri))) throw new InvalidOperationException("Введите ссылку или конфигурацию."); }
             catch (Exception ex) when (ex is InvalidOperationException or UriFormatException or ArgumentException) { ShowError(ex.Message);return; }
             var deferral = e.GetDeferral();dialog.IsPrimaryButtonEnabled = false;dialog.IsSecondaryButtonEnabled = false;dialog.CloseButtonText = "";name.IsEnabled = url.IsEnabled = false;
             try
             {
                 error.Style = Style("Caption");error.Text = "Загружаем подписку…";error.Visibility = Visibility.Visible;
                 if (existing == null) await Model.ImportAsync(url.Text, name.Text);else await Model.UpdateSubscriptionAsync(existing, url.Text, name.Text);
-                // The model owns sanitization and preserves existing data on failure.
-                var saved = Model.Subscriptions.FirstOrDefault(s => s.Url == url.Text && (existing == null || s.Id == existing.Id));
-                if (saved != null && Model.Message.StartsWith(existing == null ? "Импортировано" : "Подписка обновлена")) { url.Text = "";e.Cancel = false; }
-                else ShowError(Model.Message);
+                url.Text = "";e.Cancel = false;
             }
+            catch (Exception ex) { ShowError(ex is InvalidOperationException or ArgumentException ? ex.Message : "Не удалось сохранить подписку. Прежние данные сохранены."); }
             finally { dialog.IsPrimaryButtonEnabled = true;dialog.CloseButtonText = "Отмена";name.IsEnabled = url.IsEnabled = true;deferral.Complete(); }
         };
         await dialog.ShowAsync();url.Text = "";
@@ -156,17 +170,17 @@ public sealed partial class MainWindow
             try
             {
                 status.Text = "Ищем поддомены в сертификатах…";
-                await Task.Delay(400, cts.Token);
-                var found = new[] { "cdn." + root.Text, "api." + root.Text, "static." + root.Text };
+                var found = Model.IsDemo ? new[] { "cdn." + root.Text, "api." + root.Text, "static." + root.Text }
+                    : await Model.DiscoverDomainsAsync(root.Text, cts.Token);
                 domains.Text = string.Join(Environment.NewLine, found);
                 status.Text = $"Найдено: {found.Length}. Проверьте список перед сохранением.";
             }
             catch (OperationCanceledException) { status.Text = "Поиск остановлен или истекло время ожидания. Введённый список сохранён."; }
-            catch (Exception ex) when (ex is InvalidOperationException) { status.Text = "Поиск недоступен. Можно заполнить список вручную."; }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or System.Text.Json.JsonException or IOException) { status.Text = "Поиск недоступен. Можно заполнить список вручную."; }
             finally { search = null;find.Content = "Найти поддомены через crt.sh";root.IsEnabled = true;domains.IsReadOnly = false; }
         });
         var dialog = Dialog(existing == null ? "Новый набор доменов" : "Редактировать набор", Stack(root, find, domains, status));
-        dialog.IsPrimaryButtonEnabled = !_preview;find.IsEnabled = !_preview;
+        dialog.IsPrimaryButtonEnabled = !_preview;find.IsEnabled = !_preview && Model.CanDiscoverDomains;
         dialog.Closing += (_, _) => search?.Cancel();
         dialog.PrimaryButtonClick += (_, e) =>
         {
@@ -177,7 +191,7 @@ public sealed partial class MainWindow
                 if (existing == null && Model.DomainSets.Any(s => s.Name == set.Name)) throw new InvalidOperationException("Набор уже существует. Откройте его для редактирования.");
                 Model.SaveDomainSet(set.Name, set.Domains);
             }
-            catch (InvalidOperationException ex) { e.Cancel = true;status.Text = ex.Message; }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or System.Security.Cryptography.CryptographicException) { e.Cancel = true;status.Text = ex is InvalidOperationException or InvalidDataException or ArgumentException ? ex.Message : "Не удалось сохранить набор."; }
         };
         await dialog.ShowAsync();RefreshPage();
     }
@@ -205,6 +219,10 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(query, "Поиск по имени набора");
         var tags = new System.Collections.ObjectModel.ObservableCollection<string>();
         var status = Text("", "Caption");
+        var lifetime = new CancellationTokenSource();
+        _pageCleanup.Add(() => { lifetime.Cancel();lifetime.Dispose(); });
+        IReadOnlyList<string> known = Model.IsDemo ? DemoCatalog.Tags : [];
+        var generation = 0;
         async Task ShowTagAsync(string tag)
         {
             string[] extracted = [];
@@ -214,12 +232,14 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var domains = await Task.Run(() => DemoCatalog.Domains(tag));
+                    var domains = Model.IsDemo ? DemoCatalog.Domains(tag).Select(d => new Sol.Core.Routing.GeoDomainEntry(d.Type, d.Value)).ToArray()
+                        : (await Model.GeoDomainsAsync(tag, lifetime.Token)).ToArray();
                     content.Text = string.Join(Environment.NewLine, domains.Select(d => (d.Type switch { 2 => "domain:", 3 => "full:", 1 => "regexp:", _ => "keyword:" }) + d.Value));
                     extracted = domains.Where(d => d.Type is 2 or 3).Select(d => (d.Type == 3 ? "full:" : "domain:") + d.Value).ToArray();
                     note.Text = $"Можно извлечь: {extracted.Length}. Пропущены regexp/keyword и другие несовместимые записи: {domains.Length - extracted.Length}.";
                 }
-                catch (InvalidOperationException ex) { content.Text = ex.Message; }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException) { content.Text = ex.Message; }
             }
             else content.Text = "IP-набор «" + tag + "» из geoip.dat доступен в редакторе правил VPN. Это IP-условие, его нельзя использовать для zapret2.";
             var dialog = new ContentDialog { XamlRoot = _root.XamlRoot, RequestedTheme = _root.RequestedTheme, Title = tag, Content = Stack(content, note), CloseButtonText = "Закрыть", PrimaryButtonText = extracted.Length > 0 ? "Извлечь в свой набор" : "" };
@@ -229,14 +249,29 @@ public sealed partial class MainWindow
         {
             try
             {
-                var known = DemoCatalog.Tags;
                 tags.Clear();foreach (var tag in known.Where(t => t.Contains(query.Text, StringComparison.OrdinalIgnoreCase))) tags.Add(tag);
-                status.Text = $"Наборов: {tags.Count}. Состав GEOSITE проверяется при сохранении правила zapret2.";
+                status.Text = $"Наборов: {tags.Count}. Источник: MetaCubeX/meta-rules-dat.";
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException) { status.Text = ex.Message; }
         }
-        query.TextChanged += (_, _) => Filter();type.SelectionChanged += (_, _) => Filter();Filter();
-        return Page("Домены и наборы", "Состав локальных файлов geosite.dat и geoip.dat", tabs, type, query, status,
+        async Task LoadAsync(bool update)
+        {
+            var current = ++generation;
+            status.Text = "Загружаем и проверяем географическую базу…";
+            try
+            {
+                var loaded = Model.IsDemo ? DemoCatalog.Tags : await Model.GeoTagsAsync(type.SelectedIndex == 1, update, lifetime.Token);
+                if (current != generation || lifetime.IsCancellationRequested) return;
+                known = loaded;Filter();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException or System.Text.Json.JsonException)
+            { if (current == generation && !lifetime.IsCancellationRequested) status.Text = "Не удалось загрузить базу. " + ex.Message; }
+        }
+        query.TextChanged += (_, _) => Filter();type.SelectionChanged += (_, _) => _ = LoadAsync(false);
+        if (Model.IsDemo) Filter();
+        return Page("Домены и наборы", "Состав локальных файлов geosite.dat и geoip.dat", tabs, type,
+            Actions(Button("Открыть базу", () => _ = LoadAsync(false)), Button("Обновить базу", () => _ = LoadAsync(true))), query, status,
             List(tags, o => Row(Text((string)o), Button("Просмотр", () => _ = ShowTagAsync((string)o)))),
             Text("Для zapret2 извлекаются обычные домены и точные имена. Неподдерживаемые условия проверяются по фактическому составу набора.", "Caption"));
     }

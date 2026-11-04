@@ -7,17 +7,33 @@ public sealed record UserPreferences
     public ServerPingMode PingMode { get; init; } = ServerPingMode.Tcp;
     public string PingUrl { get; init; } = "https://cp.cloudflare.com/generate_204";
     public int PingTimeoutMs { get; init; } = 5000;
-    public int ControllerPort { get; init; } = 9090;
+    public int ControllerPort { get; init; } = 17891;
+    public int MixedPort { get; init; } = 17890;
+    public bool UseTun { get; init; }
+    public bool GlobalRouting { get; init; }
+    public string Theme { get; init; } = "Default";
+    public bool AllowLiveConfiguration { get; init; } = true;
+    public bool WarnProxyConflict { get; init; } = true;
+    public bool AutoPreferVpn { get; init; } = true;
+    public bool AutoRefreshSubscriptions { get; init; } = true;
+    public int SubscriptionRefreshMinutes { get; init; } = 720;
+    public int TelegramPort { get; init; } = 1443;
+    public string TelegramSecret { get; init; } = "";
     public string ControllerSecret { get; init; } = "";
 
     public void Validate()
     {
         if (!Enum.IsDefined(PingMode)) throw new ArgumentException("Неизвестный режим проверки.");
+        if (Theme is not ("Default" or "Light" or "Dark")) throw new ArgumentException("Неизвестная тема.");
+        if (SubscriptionRefreshMinutes is < 15 or > 43200) throw new ArgumentException("Недопустимый интервал обновления подписок.");
+        if (TelegramPort is < 1 or > 65535 || TelegramSecret is null || (TelegramSecret.Length > 0 &&
+            (TelegramSecret.Length != 32 || !TelegramSecret.All(Uri.IsHexDigit)))) throw new ArgumentException("Недопустимые настройки Telegram-прокси.");
         if (!Uri.TryCreate(PingUrl, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo) || PingUrl.Length > 2048)
             throw new ArgumentException("Укажите HTTP(S) URL без логина и пароля.");
         if (PingTimeoutMs is < 500 or > 60000) throw new ArgumentException("Таймаут должен быть от 500 до 60000 мс.");
         if (ControllerPort is < 1 or > 65535) throw new ArgumentException("Порт должен быть от 1 до 65535.");
+        if (MixedPort is < 1 or > 65535 || MixedPort == ControllerPort) throw new ArgumentException("Локальный порт прокси должен отличаться от порта контроллера.");
         if (ControllerSecret is null || ControllerSecret.Length > 4096 || ControllerSecret.Any(char.IsControl))
             throw new ArgumentException("Недопустимый ключ API.");
     }

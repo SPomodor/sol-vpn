@@ -2,7 +2,7 @@ using Sol.Core.Settings;
 using static Sol.Visual.Shared.UiElements;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Sol.Visual.Demo;
+using Sol.Presentation;
 
 namespace Sol.Visual;
 

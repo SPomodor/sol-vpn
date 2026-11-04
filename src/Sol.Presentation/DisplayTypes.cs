@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 
-namespace Sol.Visual.Demo;
+namespace Sol.Presentation;
 
 // Display data only. These types have no relation to the SOL core assemblies.
 public class Observable : INotifyPropertyChanged
@@ -14,13 +14,31 @@ public class Observable : INotifyPropertyChanged
 }
 public sealed class Command(Action<object?> action, Func<bool>? enabled = null) : ICommand
 {
-    public bool CanExecute(object? parameter) => enabled?.Invoke() ?? true;
-    public void Execute(object? parameter) { if (CanExecute(parameter)) action(parameter); }
+    private Func<object?, Task>? _async;
+    private Action<Exception>? _report;
+    private bool _running;
+    public Task Execution { get; private set; } = Task.CompletedTask;
+    public bool CanExecute(object? parameter) => !_running && (enabled?.Invoke() ?? true);
+    public void Execute(object? parameter)
+    {
+        if (!CanExecute(parameter)) return;
+        if (_async is null) action(parameter); else Execution = RunAsync(parameter);
+    }
+    public static Command FromAsync(Func<object?, Task> operation, Action<Exception> report, Func<bool>? enabled = null)
+        => new(_ => { }, enabled) { _async = operation, _report = report };
+    private async Task RunAsync(object? parameter)
+    {
+        _running = true;Refresh();
+        try { await _async!(parameter); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { _report!(error); }
+        finally { _running = false;Refresh(); }
+    }
     public event EventHandler? CanExecuteChanged;
     public void Refresh() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 public sealed record ServerProfile(string Id, string SubscriptionId, string Name);
-public sealed class DemoServerComparer(IReadOnlySet<string> favorites) : System.Collections.IComparer
+public sealed class ServerDisplayComparer(IReadOnlySet<string> favorites) : System.Collections.IComparer
 {
     public int Compare(object? first, object? second)
     {

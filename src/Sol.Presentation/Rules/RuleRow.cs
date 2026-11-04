@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Input;
 
-namespace Sol.Visual.Features.Rules;
+namespace Sol.Presentation.Rules;
 
 public sealed class RuleRow : INotifyPropertyChanged
 {

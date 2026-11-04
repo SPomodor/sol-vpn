@@ -1,3 +1,4 @@
+using Sol.Presentation.Rules;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -7,8 +8,10 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace Sol.Visual.Features.Rules;
 
-public sealed class RulesListView : ContentControl
+public sealed class RulesListView : ContentControl, IDisposable
 {
+    private readonly HashSet<Action> _subscriptions = [];
+    private bool _disposed;
     private readonly IRulesListModel Model;
     private readonly ListView _list;
     private readonly bool _preview;
@@ -136,8 +139,21 @@ public sealed class RulesListView : ContentControl
             if (source != null && target is { } drop) DispatcherQueue.TryEnqueue(() => Model.MoveRuleRelative(source, drop.Id, drop.After));
         };
         grip.PointerCaptureLost += (_, _) => { if (_ruleDragSource == shell) CancelRuleDrag(); };
-        WatchElement(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
-        WatchElement(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; });
+        Observe(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
+        Observe(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; });
         return shell;
+    }
+    private void Observe(FrameworkElement element, System.ComponentModel.INotifyPropertyChanged source, Action update)
+    {
+        var stop = WatchElement(element, source, update);
+        element.Loaded += (_, _) => { if (!_disposed) _subscriptions.Add(stop); };
+        element.Unloaded += (_, _) => _subscriptions.Remove(stop);
+    }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;CancelRuleDrag();
+        foreach (var stop in _subscriptions) stop();
+        _subscriptions.Clear();
     }
 }
