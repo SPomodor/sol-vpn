@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(interval, "Интервал автообновления подписок в часах");
         interval.ValueChanged += (_, _) => { if (!_preview && double.IsFinite(interval.Value)) Model.SubscriptionRefreshMinutes = (int)Math.Clamp(Math.Round(interval.Value * 60), 15, 43200); };
         Watch(() => interval.IsEnabled = !_preview && Model.AutoRefreshSubscriptions && !Model.IsBusy);
-        var hint = "По умолчанию каждые 12 часов, пока SOL запущен; пропущенное обновление выполняется при следующем запуске. Ручные изменения правил сохраняются. В прежнем режиме блокировки обновление ждёт отключения VPN.";
+        var hint = "По умолчанию каждые 12 часов, пока SOL запущен; пропущенное обновление выполняется при следующем запуске. Локальные правила и работающий сеанс сохраняются. При ошибке загрузки остаётся прежняя версия подписки.";
         ToolTipService.SetToolTip(enabled, hint);ToolTipService.SetToolTip(interval, hint);
         return Panel(Stack(enabled, SelectionRow(Text("Интервал, часы"), interval)));
     }
