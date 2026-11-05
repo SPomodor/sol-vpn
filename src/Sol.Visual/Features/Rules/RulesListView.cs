@@ -26,7 +26,8 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _list = List(_displayRows, item => RuleItem((RuleRow)item));
         _list.Name = "RulesList";
-        Content = _list;
+        _list.ItemContainerTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+        var host = new Grid();host.Children.Add(_list);host.Children.Add(_dragLayer);Content = host;
         InitializeReordering();
         Unloaded += (_, _) => CancelRuleDrag();
     }
@@ -65,8 +66,8 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         var shell = new Grid { ColumnSpacing = 8 };
         shell.ColumnDefinitions.Add(new() { Width = GridLength.Auto });shell.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });shell.Children.Add(grip);
         var content = Row(label, Actions(enabled, edit, more));shell.Children.Add(content);Grid.SetColumn(content, 1);
-        shell.Loaded += (_, _) => { _ruleDropTargets[shell] = (rule.Id, rule.CanReorder);shell.Opacity = _ruleDragging && _draggedRuleId == rule.Id ? .65 : 1; };
-        shell.Unloaded += (_, _) => _ruleDropTargets.Remove(shell);
+        shell.Loaded += (_, _) => _ruleDropTargets[shell] = (rule.Id, rule.CanReorder);
+        shell.Unloaded += (_, _) => ForgetDragSurface(shell);
         grip.PointerPressed += (_, e) =>
         {
             if (_preview || !rule.CanReorder || !Model.CanEditRules || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;

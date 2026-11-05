@@ -27,13 +27,14 @@ public sealed partial class MainWindow
             await VerifyRulesListAsync(directory);
             if (Environment.GetCommandLineArgs().Contains("--check-rules-only"))
             {
+                await VerifyRuleAutoScrollAsync(directory);
                 foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
                 foreach (var width in new[] { 1160, 640, 480 })
                 {
                     _root.RequestedTheme = theme;AppWindow.Resize(new SizeInt32(width, 900));await Task.Delay(100);
                     var target = Path.Combine(directory, $"{theme}-{width}");Directory.CreateDirectory(target);await VerifyRulesListAsync(target);
                 }
-                File.WriteAllText(Path.Combine(directory, "result.txt"), "PASS: rule toggle, busy state, live drag preview before persistence, release commit, cancel/outside rollback, filter/transition cancellation, collection refresh and unload verified in Light/Dark at 1160/640/480. Demo data only.");return;
+                File.WriteAllText(Path.Combine(directory, "result.txt"), "PASS: floating row with stable insertion geometry, stationary-pointer stability, bounded time-based autoscroll under high-frequency input, rule toggle, release commit, cancel/outside rollback, filter/transition cancellation, model refresh and unload in Light/Dark at 1160/640/480. Demo data only.");return;
             }
             var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (!PostCloseMessage(handle, 0x0010, 0, 0)) throw new InvalidOperationException("Could not request window close.");
