@@ -15,14 +15,17 @@ public sealed partial class RulesListView : ContentControl, IDisposable
     private readonly bool _preview;
     private readonly Func<string, Task> _editRule;
     private readonly Func<string, string, Task<bool>> _confirm;
+    private readonly Func<string, Action, FrameworkElement?>? _inlineEditor;
+    private Action? _closeEditor;
 
     public RulesListView(IRulesListModel model, Func<string, Task> editRule,
-        Func<string, string, Task<bool>> confirm, bool preview = false)
+        Func<string, string, Task<bool>> confirm, bool preview = false, Func<string, Action, FrameworkElement?>? inlineEditor = null)
     {
         Model = model;
         _preview = preview;
         _editRule = editRule;
         _confirm = confirm;
+        _inlineEditor = inlineEditor;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _list = List(_displayRows, item => RuleItem((RuleRow)item));
         _list.Name = "RulesList";
@@ -51,7 +54,19 @@ public sealed partial class RulesListView : ContentControl, IDisposable
             if (rule.Toggle.CanExecute(null) && !_preview) rule.Toggle.Execute(null);
             else { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; }
         };
-        var edit = Button("Изменить", () => _ = _editRule(rule.Id));
+        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+        Grid? summary = null;
+        void Edit()
+        {
+            if (_preview || !rule.CanEdit || !Model.CanEditRules) return;
+            CancelRuleDrag();_closeEditor?.Invoke();
+            void Close() { host.Content = summary;_closeEditor = null; }
+            var editor = _inlineEditor?.Invoke(rule.Id, Close);
+            if (editor is null) { _ = _editRule(rule.Id);return; }
+            _closeEditor = Close;host.Content = editor;
+        }
+        var edit = Button("Изменить", Edit);
+        label.Tapped += (_, args) => { Edit();args.Handled = true; };
         var delete = new MenuFlyoutItem { Text = "Удалить" };
         delete.Click += async (_, _) => { if (await _confirm("Удалить правило?", rule.Name + ": правило больше не будет применяться.") && rule.Delete.CanExecute(null)) rule.Delete.Execute(null); };
         var menu = new MenuFlyout();menu.Items.Add(delete);var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 16 }, Flyout = menu, MinWidth = 36, MinHeight = 36 };
@@ -64,6 +79,7 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         ToolTipService.SetToolTip(grip, rule.CanReorder ? "Перетащите выше или ниже. При фокусе можно использовать клавиши ↑ и ↓." : "Порядок правил подписки задаётся подпиской.");
         grip.KeyDown += (_, e) => { if (_draggedRuleId is not null) return;var command = e.Key == VirtualKey.Up ? rule.MoveUp : e.Key == VirtualKey.Down ? rule.MoveDown : null;if (command?.CanExecute(null) == true) { DispatcherQueue.TryEnqueue(() => command.Execute(null));e.Handled = true; } };
         var shell = new Grid { ColumnSpacing = 8 };
+        summary = shell;host.Content = shell;
         shell.ColumnDefinitions.Add(new() { Width = GridLength.Auto });shell.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });shell.Children.Add(grip);
         var content = Row(label, Actions(enabled, edit, more));shell.Children.Add(content);Grid.SetColumn(content, 1);
         shell.Loaded += (_, _) => _ruleDropTargets[shell] = (rule.Id, rule.CanReorder);
@@ -77,7 +93,7 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         };
         Observe(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
         Observe(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; });
-        return shell;
+        return host;
     }
     private void Observe(FrameworkElement element, System.ComponentModel.INotifyPropertyChanged source, Action update)
     {
@@ -88,7 +104,7 @@ public sealed partial class RulesListView : ContentControl, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true;CancelRuleDrag();
+        _disposed = true;CancelRuleDrag();_closeEditor = null;
         if (Model.Rows is System.Collections.Specialized.INotifyCollectionChanged changes) changes.CollectionChanged -= ModelRowsChanged;
         foreach (var stop in _subscriptions) stop();
         _subscriptions.Clear();

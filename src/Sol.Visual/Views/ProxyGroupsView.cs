@@ -84,12 +84,12 @@ public sealed partial class MainWindow
         var text = Stack(titles, current);text.Spacing = 2;text.VerticalAlignment = VerticalAlignment.Center;
         text.SizeChanged += (_, e) => title.MaxWidth = Math.Max(0, e.NewSize.Width - (type.Visibility == Visibility.Visible ? type.ActualWidth + 8 : 0));
         var glyph = new FontIcon { Glyph = "\uE8AB", FontSize = 17, Style = Style("PingSelectionIcon"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var icon = new Border { Width = 36, Height = 36, Child = glyph, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new Border { Width = 36, Height = 36, Child = glyph, Margin = new(-8, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         Button Icon(string symbol, string hint, Action action)
         {
             var button = Button("", action);button.Content = new FontIcon { Glyph = symbol, FontSize = 14 };
-            button.Style = Style("SubtleButtonStyle");button.Padding = new(8);button.MinWidth = 32;button.MinHeight = 32;
+            button.Style = Style("SubtleButtonStyle");button.Padding = new(6);button.MinWidth = 28;button.MinHeight = 32;
             ToolTipService.SetToolTip(button, hint);AutomationProperties.SetName(button, hint);return button;
         }
         var filter = new TextBox { PlaceholderText = "Поиск в группе", Text = _proxyGroupSearches.GetValueOrDefault(key, ""), Visibility = Visibility.Collapsed };
@@ -103,6 +103,7 @@ public sealed partial class MainWindow
         var expander = new Expander { Name = id is null ? "RootProxyGroup" : "Group_" + id,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsExpanded = _expandedProxyGroups.GetValueOrDefault(key, expanded), CornerRadius = new(12), Content = body };
+        expander.Resources["ExpanderChevronMargin"] = new Thickness(2, 0, 8, 0);
         _visibleProxyGroups[key] = expander;
         void RenderMembers(bool force = false)
         {
@@ -138,7 +139,7 @@ public sealed partial class MainWindow
         header.Children.Add(icon);header.Children.Add(text);Grid.SetColumn(text, 1);header.Children.Add(controls);Grid.SetColumn(controls, 2);
         expander.Header = header;
         // Native Expander headers measure content at its desired width; stretch it into the available header slot.
-        expander.SizeChanged += (_, e) => { header.Width = Math.Max(0, e.NewSize.Width - 82);var compact = e.NewSize.Width < 450;icon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;type.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;header.ColumnSpacing = compact ? 4 : 12; };
+        expander.SizeChanged += (_, e) => { header.Width = Math.Max(0, e.NewSize.Width - 64);var compact = e.NewSize.Width < 450;icon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;type.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;header.ColumnSpacing = compact ? 4 : 12; };
         body.Children.Add(filter);body.Children.Add(tiles);body.Children.Add(empty);body.Children.Add(more);
         expander.Expanding += (_, _) => { _expandedProxyGroups[key] = true;RenderMembers(); };
         expander.Collapsed += (_, _) => _expandedProxyGroups[key] = false;

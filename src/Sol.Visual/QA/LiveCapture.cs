@@ -69,6 +69,7 @@ public sealed partial class MainWindow
             await VerifySubscriptionScopeAsync(directory, importedGroup.SubscriptionId!);
             await VerifyGroupBrowserAsync(importedGroup.Id);
             await VerifyCombinedRuleDialogAsync(directory);
+            await VerifyInlineRuleEditorAsync(directory);
             await VerifyCachedGeoAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
@@ -192,6 +193,48 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Disabling merge did not restore the selected source.");
     }
 
+    private async Task VerifyInlineRuleEditorAsync(string directory)
+    {
+        Model.Page = "rules";RefreshPage();await Task.Delay(100);
+        var original = Model.Rules.Single(rule => rule.Name == "combined-qa.example");var revision = Model.RulesRevision;
+        async Task Invoke(Microsoft.UI.Xaml.Controls.Button button)
+        {
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button)
+                .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();await Task.Delay(100);
+        }
+        async Task<Features.Rules.RuleEditorView> Open()
+        {
+            var row = VisualElements<Microsoft.UI.Xaml.Controls.ListViewItem>(_pageHost).Single(item => VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(item).Any(text => text.Text == original.Name));
+            await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(row, button => button.Content?.ToString() == "Изменить")!);
+            return Shared.UiElements.FindVisual<Features.Rules.RuleEditorView>(_pageHost, editor => editor.Name == "InlineRuleEditor")
+                ?? throw new InvalidOperationException("Rule did not expand into an inline editor.");
+        }
+        var editor = await Open();
+        var value = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.AutoSuggestBox>(editor, _ => true)!;value.Text = "discarded.example";
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(editor, button => button.Content?.ToString() == "Отмена")!);
+        if (Model.RulesRevision != revision || Model.Rules.Single(r => r.Id == original.Id).Name != original.Name) throw new InvalidOperationException("Cancel wrote an inline draft.");
+        editor = await Open();value = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.AutoSuggestBox>(editor, _ => true)!;
+        value.Text = "";
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(editor, button => button.Content?.ToString() == "Сохранить")!);
+        if (Model.RulesRevision != revision || !editor.IsLoaded || !VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(editor).Any(text => text.Style == Shared.UiElements.Style("InlineError") && text.Visibility == Visibility.Visible && text.Text.Length > 0))
+            throw new InvalidOperationException("Inline invalid input was saved or lost its error/draft.");
+        value.Text = "inline-qa.example";
+        var kind = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(editor, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип условия")!;
+        kind.SelectedItem = kind.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleKindChoice)item.Tag).Kind == RuleValueKind.FullDomain);
+        var action = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(editor, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Назначение правила")!;
+        var group = Model.ProxyGroups.First();action.SelectedItem = action.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "group:" + group.Id);
+        await CaptureAsync(Path.Combine(directory, "inline-rule-editor.png"), _root);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(480, 840));await Task.Delay(150);
+        await CaptureAsync(Path.Combine(directory, "inline-rule-editor-480.png"), _root);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 840));await Task.Delay(100);
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(editor, button => button.Content?.ToString() == "Сохранить")!);
+        var saved = Model.GetEditableRule(original.Id)!;
+        if (saved.Domains.Single() != "full:inline-qa.example" || saved.Direction != "group:" + group.Id || !saved.UseZapret || Model.RulesRevision == revision)
+            throw new InvalidOperationException("Inline edit did not preserve identity, condition, group target or zapret flag.");
+        if (Shared.UiElements.FindVisual<Features.Rules.RuleEditorView>(_pageHost, form => form.Name == "InlineRuleEditor") is not null)
+            throw new InvalidOperationException("Inline editor remained open after saving.");
+    }
+
     private async Task VerifyCachedGeoAsync(string directory)
     {
         Model.Page = "domains";_domainsTab = "GEOSITE / GEOIP";RefreshPage();
@@ -223,7 +266,16 @@ public sealed partial class MainWindow
         Model.Page = "home";RefreshPage();Model.Page = "domains";RefreshPage();await WaitFor("Открыта сохранённая база.");
         type = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип географической базы")!;
         if (type.SelectedIndex != 1) throw new InvalidOperationException("Geo database selection was lost on navigation.");
+        var refresh = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_pageHost, button => button.Content?.ToString() == "Обновить базу")!;
+        if (Math.Abs(type.ActualHeight - refresh.ActualHeight) > 1 || Math.Abs(type.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y - refresh.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y) > 1)
+            throw new InvalidOperationException("Geo selector and refresh button are not aligned.");
         await CaptureAsync(Path.Combine(directory, "cached-geoip-auto-open.png"), _root);
+        Model.Page = "zapret";_dpiTab = "Источники и настройки";RefreshPage();await Task.Delay(100);
+        var processing = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text == "Параметры обработки")!;
+        var strategies = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text == "Стратегии с GitHub")!;
+        if (processing.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y >= strategies.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y)
+            throw new InvalidOperationException("DPI processing settings are below the strategy catalogs.");
+        await CaptureAsync(Path.Combine(directory, "dpi-processing-first.png"), _root);_dpiTab = "Стратегии";
         _domainsTab = "Свои наборы";_geoIpSelected = false;
     }
 

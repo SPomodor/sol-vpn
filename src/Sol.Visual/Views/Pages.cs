@@ -68,7 +68,6 @@ public sealed partial class MainWindow
         };
         var status = Panel(Stack(
             statusHeader,
-            Actions(Command("Переподключить", Model.ReconnectCommand)),
             new Border { Style = Style("Divider") },
             Row(Stack(Live(() => Model.SelectedName), Live(() => Model.Selected == null ? "Сервер не выбран" : SubscriptionSummary(Model.Selected.SubscriptionId), "Caption")), Button("Выбрать сервер  ›", () => Model.Page = "servers"))));
         status.Style = Style("ConnectionPanel");
@@ -119,7 +118,7 @@ public sealed partial class MainWindow
     private FrameworkElement Rules()
     {
         var rules = new Features.Rules.RulesListView(Model,
-            id => RuleDialogAsync(Model.GetEditableRule(id)), ConfirmAsync, _preview);
+            id => RuleDialogAsync(Model.GetEditableRule(id)), ConfirmAsync, _preview, InlineRuleEditor);
         _pageCleanup.Add(rules.Dispose);
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
@@ -158,11 +157,12 @@ public sealed partial class MainWindow
             var report = new Expander { Name = "CatalogLoadReport", Header = Text("Отчёт последней загрузки"), HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Live(() => Model.ZapretOnlineStatus, "Caption") };
             return Page("Обход DPI", "", toggle, tabs,
+                processing, Panel(Stack(quic, voice)),
                 Text("Стратегии с GitHub", "SectionTitle"),
                 CatalogSourceCard("flowseal", "Flowseal", "Flowseal/zapret-discord-youtube", "Стратегии первого zapret, адаптированные для zapret2. Вместе с ними загружаются необходимые списки и шаблоны.", Model.LoadFlowsealCatalogCommand, () => Model.AutoUpdateFlowsealCatalog, value => Model.AutoUpdateFlowsealCatalog = value, () => Model.FlowsealSourceStatus),
                 CatalogSourceCard("asterlike", "Asterlike", "Asterlike/zapret2UI", "Совместимые стратегии zapret2 из каталога Asterlike.", Model.LoadAsterlikeCatalogCommand, () => Model.AutoUpdateAsterlikeCatalog, value => Model.AutoUpdateAsterlikeCatalog = value, () => Model.AsterlikeSourceStatus),
                 CatalogSourceCard("noob", "TheFirstNoob", "TheFirstNoob/Zapret-2-GUI", "Совместимые стратегии zapret2 из каталога TheFirstNoob.", Model.LoadNoobCatalogCommand, () => Model.AutoUpdateNoobCatalog, value => Model.AutoUpdateNoobCatalog = value, () => Model.NoobSourceStatus),
-                report, processing, Panel(Stack(quic, voice)));
+                report);
         }
         var list = List(Model.ZapretPresetsView, o =>
         {

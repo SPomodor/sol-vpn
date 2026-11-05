@@ -73,95 +73,37 @@ public sealed partial class MainWindow
         };
         await dialog.ShowAsync();url.Text = "";
     }
+    private Features.Rules.RuleEditorView CreateRuleEditor(SiteRule? existing, bool compact)
+    {
+        var draft = new RuleEditorModel(existing);
+        var actions = draft.ActionChoices.Concat(Model.GroupRuleActions(existing?.Direction)).ToArray();
+        return new(existing, actions, Model.DomainSets.Select(set => set.Name).Order().ToArray(), (kind, value, target, combined) =>
+        {
+            if (_preview || !Model.CanEditRules) throw new InvalidOperationException("Правила сейчас недоступны для изменения.");
+            if (existing is not null)
+            {
+                var current = Model.GetEditableRule(existing.Id);
+                if (current is null || current.Direction != existing.Direction || current.UseZapret != existing.UseZapret || !current.Domains.SequenceEqual(existing.Domains))
+                    throw new InvalidOperationException("Правило изменилось. Отмените редактирование и откройте его заново.");
+            }
+            Model.SaveSingleConditionRule(existing?.Id, kind, value, target, useZapret: combined);
+        }, compact);
+    }
+    private FrameworkElement? InlineRuleEditor(string id, Action close)
+    {
+        if (!Model.CanEditRules || Model.IsNativeRule(id) || Model.GetEditableRule(id) is not { } existing) return null;
+        var editor = CreateRuleEditor(existing, true);editor.Name = "InlineRuleEditor";editor.AddInlineActions(close);
+        return editor;
+    }
     private async Task RuleDialogAsync(SiteRule? existing = null)
     {
         if (!Model.CanEditRules) return;
         if (existing is not null && Model.IsNativeRule(existing.Id)) { ShowRulesYamlEditor();return; }
-        var draft = new RuleEditorModel(existing);
-        var actions = draft.ActionChoices.Concat(Model.GroupRuleActions(existing?.Direction)).ToArray();
-        var action = new ComboBox { Header = "Действие", ItemsSource = actions, SelectedItem = actions.FirstOrDefault(a => a.Value == existing?.Direction) ?? draft.Action, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var combined = new CheckBox { Content = "Использовать также zapret", IsChecked = existing?.UseZapret == true || existing?.Direction == "vpn-zapret" };
-        var combinedHint = Text("", "Caption");
-        var conditions = new StackPanel { Spacing = 12 };
-        var error = Text("", "Caption");
-        var editors = new List<(RuleConditionDraft Draft, ComboBox Kind, AutoSuggestBox Value)>();
-        bool DpiAction() => action.SelectedItem is RuleActionChoice selected && ZapretRuleTargets.IsDpiAction(selected.Value);
-        void RefreshKinds()
-        {
-            var canCombine = action.SelectedItem is RuleActionChoice target && (target.Value == "vpn" || target.Value.StartsWith("group:", StringComparison.Ordinal));
-            combined.Visibility = combinedHint.Visibility = canCombine ? Visibility.Visible : Visibility.Collapsed;
-            combinedHint.Text = combined.IsChecked == true
-                ? "Используется выбранное назначение или zapret — по приоритету из настроек и включённым компонентам. IP, процессы и сложные условия остаются в VPN."
-                : "Галочка добавляет совместную работу с zapret к выбранному прокси, группе или серверу.";
-            foreach (var editor in editors)
-            {
-                foreach (var item in editor.Kind.Items.Cast<ComboBoxItem>())
-                {
-                    var choice = (RuleKindChoice)item.Tag;
-                    item.IsEnabled = !DpiAction() || choice.Kind is RuleValueKind.Domain or RuleValueKind.FullDomain or RuleValueKind.Geosite or RuleValueKind.CustomGeosite;
-                    if (!item.IsEnabled) ToolTipService.SetToolTip(item, "Это условие не поддерживается действием ZAPRET.");
-                }
-            }
-            error.Text = DpiAction() ? "Доступны домены, точные имена и совместимые наборы. zapret2 нужно включить отдельно." : "Домены, IP и процессы создавайте отдельными правилами.";
-        }
-        void AddCondition(RuleConditionDraft condition)
-        {
-            condition.CustomSuggestions = Model.DomainSets.Select(s => s.Name).Order().ToArray();
-            var kind = new ComboBox { Header = "Тип условия", HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var choice in RuleConditionDraft.Choices)
-            {
-                var item = new ComboBoxItem { Content = choice.Label, Tag = choice };kind.Items.Add(item);
-                if (choice.Kind == condition.SelectedKind.Kind) kind.SelectedItem = item;
-            }
-            var value = new AutoSuggestBox { Header = "Значение", Text = condition.Value, PlaceholderText = condition.Example };
-            var hint = Text(condition.Hint, "Caption");
-            value.TextChanged += (_, e) =>
-            {
-                condition.Value = value.Text;
-                if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-                    value.ItemsSource = condition.Suggestions.Where(s => s.Contains(value.Text, StringComparison.OrdinalIgnoreCase)).Take(100).ToArray();
-            };
-            value.SuggestionChosen += (_, e) => { value.Text = e.SelectedItem.ToString() ?? "";condition.Value = value.Text; };
-            kind.SelectionChanged += (_, _) =>
-            {
-                if (kind.SelectedItem is ComboBoxItem { Tag: RuleKindChoice choice })
-                { condition.SelectedKind = choice;value.PlaceholderText = choice.Example;hint.Text = condition.Hint;value.ItemsSource = condition.Suggestions.Take(100).ToArray(); }
-            };
-            var group = Stack(kind, value, hint);
-            conditions.Children.Add(group);editors.Add((condition, kind, value));RefreshKinds();
-        }
-        AddCondition(draft.Conditions[0]);
-        action.SelectionChanged += (_, _) => RefreshKinds();
-        combined.Checked += (_, _) => RefreshKinds();combined.Unchecked += (_, _) => RefreshKinds();
-        var body = Stack(action, combined, combinedHint, conditions, error);body.MinWidth = 300;
-        if (draft.HasLegacyConditions)
-        {
-            var legacy = new ComboBox { Header = "Условие для редактирования", ItemsSource = draft.Conditions, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-            legacy.SelectionChanged += (_, _) => { conditions.Children.Clear();editors.Clear();AddCondition((RuleConditionDraft)legacy.SelectedItem); };
-            body.Children.Insert(0, legacy);
-            body.Children.Insert(1, Text(existing?.Origin == RuleOrigin.Subscription
-                ? "Это правило подписки содержит несколько условий. Для изменения создайте отдельное правило."
-                : "При сохранении остальные условия станут отдельными правилами с прежним действием и приоритетом.", "Caption"));
-        }
-        var dialog = Dialog(draft.Title, body);
-        dialog.IsPrimaryButtonEnabled = !_preview && !(draft.HasLegacyConditions && existing?.Origin == RuleOrigin.Subscription);
-        dialog.PrimaryButtonClick += (_, e) =>
-        {
-            try
-            {
-                var values = editors.Select(editor => (editor.Draft.SelectedKind.Kind, editor.Value.Text)).ToArray();
-                Model.SaveSingleConditionRule(existing?.Id, values[0].Kind, values[0].Text, ((RuleActionChoice)action.SelectedItem).Value, draft.Conditions.IndexOf(editors[0].Draft), combined.Visibility == Visibility.Visible && combined.IsChecked == true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException) { e.Cancel = true;error.Text = ex.Message; }
-        };
-        var reset = false;
-        if (draft.CanReset && !_preview)
-        {
-            dialog.SecondaryButtonText = draft.ResetLabel;
-            dialog.SecondaryButtonClick += (_, _) => reset = true;
-        }
+        var editor = CreateRuleEditor(existing, false);editor.MinWidth = 300;
+        var dialog = Dialog(existing is null ? "Новое правило" : "Редактирование правила", editor);
+        dialog.IsPrimaryButtonEnabled = !_preview;
+        dialog.PrimaryButtonClick += (_, args) => args.Cancel = !editor.TrySave();
         await dialog.ShowAsync();
-        if (reset && existing != null && await ConfirmAsync("Вернуть исходное правило?", "Локальные изменения этого правила будут сброшены.")) Model.ResetEditableRule(existing.Id);
     }
     private async Task DomainDialogAsync(CustomDomainSet? existing = null, string initialName = "", string[]? initialDomains = null)
     {
@@ -222,7 +164,7 @@ public sealed partial class MainWindow
             return Page("Домены и наборы", "Общие доменные списки для нескольких правил", tabs, Button("Создать набор", () => _ = DomainDialogAsync(), true), sets,
                 Text(Model.DomainSets.Count == 0 ? "Своих наборов пока нет. Создайте список вручную или найдите поддомены через crt.sh." : "Наборы, используемые правилами, защищены от удаления.", "Caption"));
         }
-        var type = new ComboBox { ItemsSource = new[] { "GEOSITE", "GEOIP" }, SelectedIndex = _geoIpSelected ? 1 : 0 };
+        var type = new ComboBox { ItemsSource = new[] { "GEOSITE", "GEOIP" }, SelectedIndex = _geoIpSelected ? 1 : 0, MinHeight = 36 };
         var query = new TextBox { PlaceholderText = "Поиск по имени набора" };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Тип географической базы");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(query, "Поиск по имени набора");

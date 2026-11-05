@@ -63,6 +63,7 @@ public sealed partial class RulesListView
     }
     private void ModelRowsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
+        _closeEditor?.Invoke();
         EndRuleDrag();
         if (_syncQueued || _disposed) return;
         _syncQueued = true;DispatcherQueue.TryEnqueue(() => { _syncQueued = false;if (!_disposed) SyncModelRows(); });
@@ -77,6 +78,7 @@ public sealed partial class RulesListView
     }
     internal void BeginRuleDrag(string id, Point origin)
     {
+        _closeEditor?.Invoke();UpdateLayout();
         CancelRuleDrag();
         if (_preview || !Model.CanEditRules || !_displayRows.Any(r => r.Id == id && r.CanReorder)) return;
         _draggedRuleId = id;_rulePointerOrigin = _lastRulePointer = origin;
