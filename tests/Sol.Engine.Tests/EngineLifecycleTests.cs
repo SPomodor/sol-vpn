@@ -10,7 +10,7 @@ using Sol.Core.Settings;
 
 namespace Sol.Engine.Tests;
 
-public sealed class EngineLifecycleTests : IDisposable
+public sealed partial class EngineLifecycleTests : IDisposable
 {
     private sealed class NoSystemAccess : ISystemProxySettings
     {

@@ -8,7 +8,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Sol.Infrastructure.Profiles;
 
-public sealed class ProxyImporter : IProxyImporter
+public sealed partial class ProxyImporter : IProxyImporter
 {
     private const int MaxCharacters = 5 * 1024 * 1024;
     private static readonly HashSet<string> Types = ["vless", "vmess", "ss", "ssr", "trojan", "http", "socks5", "hysteria", "hysteria2", "tuic", "wireguard", "anytls", "snell", "mieru"];

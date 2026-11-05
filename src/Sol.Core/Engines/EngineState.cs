@@ -10,5 +10,6 @@ public interface IMihomoEngine : IAsyncDisposable
     IReadOnlyList<string> RecentLogs { get; }
     Task StartAsync(string configuration, int controllerPort, string secret, CancellationToken cancellationToken);
     Task ValidateAsync(string configuration, string secret, CancellationToken cancellationToken);
+    Task RecordConfigurationAsync(string configuration, string secret, CancellationToken cancellationToken);
     Task StopAsync(CancellationToken cancellationToken = default);
 }

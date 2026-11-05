@@ -11,7 +11,8 @@ public sealed record ControllerAccess(int Port, string Secret)
     public override string ToString() => $"ControllerAccess {{ Port = {Port}, Secret = [redacted] }}";
 }
 public sealed record ConnectionRequest(IReadOnlyList<ProxyProfile> Profiles, string SelectedId, CaptureMode Capture,
-    bool Global, bool PreferVpn, bool ZapretRunning, IReadOnlyList<RouteRule> Rules, IReadOnlyList<DomainSet> DomainSets);
+    bool Global, bool PreferVpn, bool ZapretRunning, IReadOnlyList<RouteRule> Rules, IReadOnlyList<DomainSet> DomainSets,
+    IReadOnlyList<ProxyGroup>? Groups = null, string? SelectedGroupId = null, IReadOnlyList<RuleProvider>? RuleProviders = null);
 public interface IConnectionService : IAsyncDisposable
 {
     ConnectionSnapshot Snapshot { get; }
@@ -31,5 +32,8 @@ public interface IMihomoControl
     Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken);
     Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken);
     Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken);
+    Task ReloadAsync(int port, string secret, string configuration, CancellationToken cancellationToken);
+    Task SelectGroupAsync(int port, string secret, string groupName, string memberName, CancellationToken cancellationToken);
+    Task VerifyRuleProvidersAsync(int port, string secret, IReadOnlyList<string> names, CancellationToken cancellationToken);
     Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken);
 }

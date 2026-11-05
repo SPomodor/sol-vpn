@@ -1,6 +1,6 @@
 namespace Sol.Core.Routing;
 
-public sealed class RuleBook
+public sealed partial class RuleBook
 {
     private readonly IRoutingStore _store;
     private readonly IRuleDocumentCodec _codec;
@@ -15,11 +15,17 @@ public sealed class RuleBook
         rule = rule with { Value = RuleInput.NormalizeValue(rule.Kind, rule.Value) };
         var list = state.Rules.ToList();
         var index = list.FindIndex(r => r.Id == rule.Id);
-        if (index < 0) list.Add(rule); else list[index] = rule;
+        if (index < 0)
+        {
+            var imported = list.FindIndex(r => r.SubscriptionId is not null);
+            if (rule.SubscriptionId is null && imported >= 0) list.Insert(imported, rule); else list.Add(rule);
+        }
+        else list[index] = rule with { SubscriptionId = list[index].SubscriptionId, Modified = list[index].SubscriptionId is not null || list[index].Modified };
         return state with { Rules = list.ToArray() };
     });
-    public void Toggle(string id) => Update(state => state with { Rules = state.Rules.Select(rule => rule.Id == id ? rule with { Enabled = !rule.Enabled } : rule).ToArray() });
-    public void Delete(string id) => Update(state => state with { Rules = state.Rules.Where(rule => rule.Id != id).ToArray() });
+    public void Toggle(string id) => Update(state => state with { Rules = state.Rules.Select(rule => rule.Id == id ? rule with { Enabled = !rule.Enabled, Modified = rule.SubscriptionId is not null || rule.Modified } : rule).ToArray() });
+    public void Delete(string id) => Update(state => state with { Rules = state.Rules.Where(rule => rule.Id != id).ToArray(),
+        IgnoredImportedRuleIds = state.Rules.Any(r => r.Id == id && r.SubscriptionId is not null) ? state.IgnoredImportedRuleIds.Append(id).Distinct().ToArray() : state.IgnoredImportedRuleIds });
     public void Move(string id, string targetId, bool after) => Update(state =>
     {
         var list = state.Rules.ToList();
@@ -40,8 +46,10 @@ public sealed class RuleBook
             if (_snapshot.Revision != expectedRevision) throw new InvalidOperationException("Правила изменены. Перечитайте список перед сохранением.");
             var old = State.Rules.GroupBy(rule => (rule.Kind, rule.Value, rule.Action)).ToDictionary(g => g.Key, g => new Queue<RouteRule>(g));
             var rules = parsed.Select(rule => old.TryGetValue((rule.Kind, rule.Value, rule.Action), out var matches) && matches.TryDequeue(out var previous)
-                ? rule with { Id = previous.Id } : rule).ToArray();
-            Commit(State with { Rules = rules });
+                ? rule with { Id = previous.Id, SubscriptionId = previous.SubscriptionId, Modified = previous.Modified ||
+                    previous.SubscriptionId is not null && (rule.Enabled != previous.Enabled || rule.TargetId != previous.TargetId || rule.NoResolve != previous.NoResolve) } : rule).ToArray();
+            var removedSources = State.Rules.Where(r => r.SubscriptionId is not null && !rules.Any(current => current.Id == r.Id)).Select(r => r.Id);
+            Commit(State with { Rules = rules, IgnoredImportedRuleIds = State.IgnoredImportedRuleIds.Concat(removedSources).Distinct().ToArray() });
             return rules.Length;
         }
     }

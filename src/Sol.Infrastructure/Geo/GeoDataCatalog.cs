@@ -35,8 +35,9 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
     {
         if (request.Global) return;
         var files = new List<string>();
-        if (request.Rules.Any(rule => rule.Enabled && rule.Kind == RouteKind.Geosite)) files.Add("geosite.dat");
-        if (request.Rules.Any(rule => rule.Enabled && rule.Kind == RouteKind.Geoip)) files.Add("geoip.dat");
+        var classical = request.RuleProviders?.Any(p => p.Parameters.TryGetProperty("behavior", out var b) && b.GetString() == "classical") == true;
+        if (classical || request.Rules.Any(rule => rule.Enabled && (rule.Kind == RouteKind.Geosite || rule.Kind == RouteKind.Native && rule.Value.Contains("GEOSITE,", StringComparison.Ordinal)))) files.Add("geosite.dat");
+        if (classical || request.Rules.Any(rule => rule.Enabled && (rule.Kind == RouteKind.Geoip || rule.Kind == RouteKind.Native && rule.Value.Contains("GEOIP,", StringComparison.Ordinal)))) files.Add("geoip.dat");
         if (files.Count == 0) return;
         await EnsureAsync(files, false, cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

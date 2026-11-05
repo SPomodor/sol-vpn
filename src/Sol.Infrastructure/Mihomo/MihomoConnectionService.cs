@@ -14,6 +14,8 @@ public sealed class MihomoConnectionService : IConnectionService
     private readonly Func<bool> _isAdministrator;
     private readonly SemaphoreSlim _operations = new(1);
     private ConnectionRequest? _request;
+    private int _activeMixedPort;
+    private SystemProxyState? _approvedProxyBaseline;
     private bool _disposed;
     private readonly Func<ConnectionRequest, CancellationToken, Task>? _prepareAssets;
     private readonly Func<IDisposable>? _acquireNetworkSession;
@@ -64,9 +66,11 @@ public sealed class MihomoConnectionService : IConnectionService
             throw new InvalidOperationException("Адаптер SOL-TUN уже используется. Завершите прежний сеанс перед подключением.");
         var preferences = _preferences();
         preferences.Validate();
+        var approvedBaseline = request.Capture == CaptureMode.SystemProxy && allowProxyReplacement
+            ? _proxy.OriginalSettings ?? _proxy.CurrentSettings : _approvedProxyBaseline;
         var access = new ControllerAccess(preferences.ControllerPort, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
         var configuration = MihomoConfiguration.Compose(request.Profiles, request.SelectedId,
-            new(access.Port, preferences.MixedPort, access.Secret, request.Capture == CaptureMode.Tun, request.Global, request.PreferVpn, request.ZapretRunning), request.Rules, request.DomainSets);
+            new(access.Port, preferences.MixedPort, access.Secret, request.Capture == CaptureMode.Tun, request.Global, request.PreferVpn, request.ZapretRunning), request.Rules, request.DomainSets, request.Groups, request.SelectedGroupId, request.RuleProviders);
         if (_prepareAssets is not null) await _prepareAssets(request, cancellationToken).ConfigureAwait(false);
         // A bad new configuration must not disconnect a working session.
         await _engine.ValidateAsync(configuration, access.Secret, cancellationToken).ConfigureAwait(false);
@@ -80,11 +84,11 @@ public sealed class MihomoConnectionService : IConnectionService
             // Bring the controller and selected outbound up before Windows starts capturing traffic.
             var startupConfiguration = request.Capture == CaptureMode.Tun
                 ? MihomoConfiguration.Compose(request.Profiles, request.SelectedId,
-                    new(access.Port, preferences.MixedPort, access.Secret, false, request.Global, request.PreferVpn, request.ZapretRunning), request.Rules, request.DomainSets)
+                    new(access.Port, preferences.MixedPort, access.Secret, false, request.Global, request.PreferVpn, request.ZapretRunning), request.Rules, request.DomainSets, request.Groups, request.SelectedGroupId, request.RuleProviders)
                 : configuration;
             await _engine.StartAsync(startupConfiguration, access.Port, access.Secret, cancellationToken).ConfigureAwait(false);
             await _control.VerifyListenersAsync(access.Port, access.Secret, preferences.MixedPort, false, cancellationToken).ConfigureAwait(false);
-            await _control.SelectAsync(access.Port, access.Secret, request.Profiles.First(p => p.Id == request.SelectedId).EngineName, cancellationToken).ConfigureAwait(false);
+            await ApplySelectionsAsync(request, access, cancellationToken).ConfigureAwait(false);
             if (request.Capture == CaptureMode.Tun)
             {
                 await _control.SetTunAsync(access.Port, access.Secret, true, cancellationToken).ConfigureAwait(false);
@@ -92,7 +96,9 @@ public sealed class MihomoConnectionService : IConnectionService
             }
             if (request.Capture == CaptureMode.SystemProxy) _proxy.Acquire(preferences.MixedPort, allowProxyReplacement);
             _request = request;
-            var selected = request.Profiles.First(p => p.Id == request.SelectedId);
+            _activeMixedPort = preferences.MixedPort;
+            _approvedProxyBaseline = approvedBaseline;
+            var selected = ActiveTarget(request);
             Publish(new(ConnectionPhase.Connected, selected.Id, selected.Name));
         }
         catch (Exception error)
@@ -117,18 +123,114 @@ public sealed class MihomoConnectionService : IConnectionService
             if (Snapshot.Phase != ConnectionPhase.Connected || Controller is null || _request is null) return;
             needsReconnect = _request.Capture != request.Capture || _request.Global != request.Global ||
                 _request.PreferVpn != request.PreferVpn || _request.ZapretRunning != request.ZapretRunning ||
-                !_request.Profiles.Select(p => p.Id).SequenceEqual(request.Profiles.Select(p => p.Id)) ||
+                !SameProfiles(_request, request) ||
+                !SameGroupDefinitions(_request, request) || !(_request.RuleProviders ?? []).SequenceEqual(request.RuleProviders ?? []) ||
                 !_request.Rules.SequenceEqual(request.Rules) || !_request.DomainSets.SequenceEqual(request.DomainSets);
             if (!needsReconnect)
             {
-                var selected = request.Profiles.FirstOrDefault(p => p.Id == request.SelectedId) ?? throw new InvalidOperationException("Сервер удалён.");
-                await _control.SelectAsync(Controller.Port, Controller.Secret, selected.EngineName, cancellationToken).ConfigureAwait(false);
+                var selected = ActiveTarget(request);
+                try { await ApplySelectionsAsync(request, Controller, cancellationToken).ConfigureAwait(false); }
+                catch (Exception error)
+                {
+                    try { await ApplySelectionsAsync(_request, Controller, CancellationToken.None).ConfigureAwait(false); }
+                    catch
+                    {
+                        try { await DisconnectCoreAsync().ConfigureAwait(false); } catch { }
+                        Publish(new(ConnectionPhase.Faulted, Error: "Не удалось подтвердить или восстановить выбор сервера/группы. Проверьте диагностику."));
+                        throw new InvalidOperationException(Snapshot.Error);
+                    }
+                    throw new InvalidOperationException("Выбор не изменён. Прежнее назначение восстановлено. " + PublicError(error));
+                }
                 _request = request;
                 Publish(new(ConnectionPhase.Connected, selected.Id, selected.Name));
             }
-            if (needsReconnect) await ConnectCoreAsync(request, CanReplaceProxyDuringSession(request), cancellationToken).ConfigureAwait(false);
+            if (needsReconnect) await ApplyLiveAsync(request, cancellationToken).ConfigureAwait(false);
         }
         finally { _operations.Release(); }
+    }
+
+    private async Task ApplyLiveAsync(ConnectionRequest request, CancellationToken token)
+    {
+        var previous = _request!;var access = Controller!;var oldSnapshot = Snapshot;
+        var preferences = _preferences();preferences.Validate();
+        if (preferences.ControllerPort != access.Port || preferences.MixedPort != _activeMixedPort)
+            throw new InvalidOperationException("Для смены портов используйте «Переподключить».");
+        if (request.Capture == CaptureMode.Tun && !_isAdministrator()) throw new InvalidOperationException("Для TUN нужны права администратора.");
+        if (request.Capture == CaptureMode.Tun && previous.Capture != CaptureMode.Tun && !_tunAvailable())
+            throw new InvalidOperationException("Адаптер SOL-TUN уже используется другим сеансом.");
+        var replaceProxy = request.Capture == CaptureMode.SystemProxy && CanReplaceProxyDuringSession(request);
+        string Compose(ConnectionRequest value) => MihomoConfiguration.Compose(value.Profiles, value.SelectedId,
+            new(access.Port, _activeMixedPort, access.Secret, value.Capture == CaptureMode.Tun, value.Global, value.PreferVpn, value.ZapretRunning), value.Rules, value.DomainSets, value.Groups, value.SelectedGroupId, value.RuleProviders);
+        var configuration = Compose(request);var rollback = Compose(previous);
+        if (_prepareAssets is not null) await _prepareAssets(request, token).ConfigureAwait(false);
+        await _engine.ValidateAsync(configuration, access.Secret, token).ConfigureAwait(false);
+        var onlyCapture = previous.Global == request.Global && previous.PreferVpn == request.PreferVpn && previous.ZapretRunning == request.ZapretRunning &&
+            SameProfiles(previous, request) && previous.Rules.SequenceEqual(request.Rules) && previous.DomainSets.SequenceEqual(request.DomainSets) &&
+            SameGroupDefinitions(previous, request) && (previous.RuleProviders ?? []).SequenceEqual(request.RuleProviders ?? []);
+        var ownedProxy = _proxy.OwnsLease;
+        Publish(new(ConnectionPhase.Connecting));
+        try
+        {
+            if (request.Capture == CaptureMode.SystemProxy && !ownedProxy) _proxy.Acquire(_activeMixedPort, replaceProxy, _approvedProxyBaseline);
+            if (onlyCapture) await _control.SetTunAsync(access.Port, access.Secret, request.Capture == CaptureMode.Tun, token).ConfigureAwait(false);
+            else await _control.ReloadAsync(access.Port, access.Secret, configuration, token).ConfigureAwait(false);
+            await _control.VerifyListenersAsync(access.Port, access.Secret, _activeMixedPort, request.Capture == CaptureMode.Tun, token).ConfigureAwait(false);
+            await ApplySelectionsAsync(request, access, token).ConfigureAwait(false);
+            if (request.Capture != CaptureMode.SystemProxy && _proxy.OwnsLease) _proxy.Restore();
+            await _engine.RecordConfigurationAsync(configuration, access.Secret, token).ConfigureAwait(false);
+            _request = request;
+            var selected = ActiveTarget(request);
+            Publish(new(ConnectionPhase.Connected, selected.Id, selected.Name));
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                await _control.ReloadAsync(access.Port, access.Secret, rollback, CancellationToken.None).ConfigureAwait(false);
+                await _control.VerifyListenersAsync(access.Port, access.Secret, _activeMixedPort, previous.Capture == CaptureMode.Tun, CancellationToken.None).ConfigureAwait(false);
+                await ApplySelectionsAsync(previous, access, CancellationToken.None).ConfigureAwait(false);
+                if (!ownedProxy && _proxy.OwnsLease) _proxy.Restore();
+                else if (ownedProxy && !_proxy.OwnsLease) _proxy.Acquire(_activeMixedPort, _approvedProxyBaseline == _proxy.CurrentSettings, _approvedProxyBaseline);
+                await _engine.RecordConfigurationAsync(rollback, access.Secret, CancellationToken.None).ConfigureAwait(false);
+                Publish(oldSnapshot);
+            }
+            catch
+            {
+                try { await DisconnectCoreAsync().ConfigureAwait(false); } catch { }
+                Publish(new(ConnectionPhase.Faulted, Error: "Не удалось применить настройки и восстановить прежний сеанс. Проверьте диагностику."));
+                throw new InvalidOperationException(Snapshot.Error);
+            }
+            throw new InvalidOperationException("Изменения не применены. Прежний сеанс восстановлен. " + PublicError(error));
+        }
+    }
+    private static bool SameProfiles(ConnectionRequest left, ConnectionRequest right) => left.Profiles.Select(p => (p.Id, p.Parameters.GetRawText())).SequenceEqual(right.Profiles.Select(p => (p.Id, p.Parameters.GetRawText())));
+    private static bool SameGroupDefinitions(ConnectionRequest left, ConnectionRequest right) =>
+        (left.Groups ?? []).Select(g => (g.Id, g.Kind, Members: string.Join('\n', g.Members), g.Url, g.IntervalSeconds, g.ToleranceMs, g.Strategy))
+        .SequenceEqual((right.Groups ?? []).Select(g => (g.Id, g.Kind, Members: string.Join('\n', g.Members), g.Url, g.IntervalSeconds, g.ToleranceMs, g.Strategy)));
+    private static (string Id, string Name) ActiveTarget(ConnectionRequest request)
+    {
+        if (request.SelectedGroupId is { } id)
+        {
+            var group = request.Groups?.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("Группа удалена.");
+            return (group.Id, "Группа: " + group.Name);
+        }
+        var profile = request.Profiles.FirstOrDefault(p => p.Id == request.SelectedId) ?? throw new InvalidOperationException("Сервер удалён.");
+        return (profile.Id, profile.Name);
+    }
+    private async Task ApplySelectionsAsync(ConnectionRequest request, ControllerAccess access, CancellationToken token)
+    {
+        if (!request.Global)
+        {
+            var required = request.Rules.Where(r => r.Enabled && r.Kind == Sol.Core.Routing.RouteKind.Native)
+                .SelectMany(r => System.Text.RegularExpressions.Regex.Matches(r.Value, @"RULE-SET,([^,)]+)")
+                    .Select(match => match.Groups[1].Value)).Distinct().ToArray();
+            await _control.VerifyRuleProvidersAsync(access.Port, access.Secret, required, token).ConfigureAwait(false);
+        }
+        string Target(string id) => id is "DIRECT" or "REJECT" ? id : request.Groups?.FirstOrDefault(g => g.Id == id)?.EngineName
+            ?? request.Profiles.FirstOrDefault(p => p.Id == id)?.EngineName ?? throw new InvalidOperationException("Участник группы удалён.");
+        foreach (var group in (request.Groups ?? []).Where(g => g.Kind == Sol.Core.Profiles.ProxyGroupKind.Select && g.SelectedMemberId is not null))
+            await _control.SelectGroupAsync(access.Port, access.Secret, group.EngineName, Target(group.SelectedMemberId!), token).ConfigureAwait(false);
+        await _control.SelectAsync(access.Port, access.Secret, Target(request.SelectedGroupId ?? request.SelectedId), token).ConfigureAwait(false);
     }
     public async Task ReconnectAsync(ConnectionRequest request, CancellationToken cancellationToken)
     {
@@ -140,9 +242,10 @@ public sealed class MihomoConnectionService : IConnectionService
     {
         if (request.Capture != CaptureMode.SystemProxy) return false;
         var owns = _request?.Capture == CaptureMode.SystemProxy && _proxy.OwnsCurrentSettings;
-        if (_proxy.HasConflict && !owns)
+        var approved = _approvedProxyBaseline is not null && _approvedProxyBaseline == _proxy.CurrentSettings;
+        if (_proxy.HasConflict && !owns && !approved)
             throw new InvalidOperationException("Прокси/PAC изменён другим приложением. Отключите SOL и подключитесь заново с подтверждением замены.");
-        return owns;
+        return owns || approved;
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
@@ -177,7 +280,7 @@ public sealed class MihomoConnectionService : IConnectionService
         try
         {
             await _engine.StopAsync().ConfigureAwait(false);
-            if (!keepNetworkSession) { _networkSession?.Dispose();_networkSession = null; }
+            if (!keepNetworkSession) { _networkSession?.Dispose();_networkSession = null;_approvedProxyBaseline = null; }
         }
         finally { _request = null; Controller = null; }
         if (failure is not null) throw new InvalidOperationException("Не удалось полностью восстановить сеть. Используйте диагностику.");

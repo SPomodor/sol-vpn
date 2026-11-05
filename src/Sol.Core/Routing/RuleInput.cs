@@ -10,6 +10,13 @@ public static class RuleInput
     public static string NormalizeValue(RouteKind kind, string input)
     {
         var value = input.Trim();
+        if (kind == RouteKind.Native)
+        {
+            var allowed = new[] { "MATCH", "RULE-SET", "DOMAIN-REGEX", "IP-ASN", "SRC-IP-CIDR", "SRC-IP-CIDR6", "SRC-GEOIP", "SRC-IP-ASN", "DST-PORT", "SRC-PORT", "IN-PORT", "IN-TYPE", "IN-NAME", "IN-USER", "NETWORK", "UID", "DSCP", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX", "AND", "OR", "NOT" };
+            if (value.Length is 0 or > 2048 || value.Any(char.IsControl) || !allowed.Contains(value.Split(',')[0]))
+                throw new InvalidOperationException("Неподдерживаемое условие mihomo.");
+            return value;
+        }
         if (value.Length is 0 or > 2048 || value.Any(char.IsControl) || value.Contains(',')) throw new InvalidOperationException("Недопустимое условие правила.");
         if (kind is RouteKind.Domain or RouteKind.FullDomain)
         {

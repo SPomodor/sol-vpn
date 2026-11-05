@@ -27,11 +27,14 @@ public sealed class SystemProxyCoordinator(ISystemProxySettings settings, IProxy
     public bool HasRecovery => store.Load().Value.Active is not null;
     public bool OwnsLease => store.Load().Value.Active?.Owner.Token == owner.Token;
     public bool OwnsCurrentSettings => store.Load().Value.Active is { } lease && lease.Owner.Token == owner.Token && settings.Read() == lease.Applied;
-    public void Acquire(int port, bool allowReplace)
+    public SystemProxyState CurrentSettings => settings.Read();
+    public SystemProxyState? OriginalSettings => store.Load().Value.Active is { } lease && lease.Owner.Token == owner.Token ? lease.Original : null;
+    public void Acquire(int port, bool allowReplace, SystemProxyState? expectedCurrent = null)
     {
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var journal = store.Load();
         var current = settings.Read();
+        if (expectedCurrent is not null && current != expectedCurrent) throw new InvalidOperationException("Системный прокси изменён другим приложением.");
         var applied = new SystemProxyState(3, $"127.0.0.1:{port}", "<local>;localhost;127.*;[::1]", "");
         if (journal.Value.Active is { } previous)
         {
@@ -43,6 +46,7 @@ public sealed class SystemProxyCoordinator(ISystemProxySettings settings, IProxy
         var saved = store.Save(new(new(owner, current, applied)), journal.Revision);
         try
         {
+            if (settings.Read() != current) throw new InvalidOperationException("Системный прокси изменён другим приложением.");
             settings.Write(applied);
             if (settings.Read() != applied) throw new InvalidOperationException("Windows не подтвердила установку прокси SOL.");
         }

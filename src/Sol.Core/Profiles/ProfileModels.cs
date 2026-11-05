@@ -21,6 +21,10 @@ public sealed record ProfileCatalogState
     public Subscription[] Subscriptions { get; init; } = [];
     public string[] Favorites { get; init; } = [];
     public string? SelectedId { get; init; }
+    public ProxyGroup[] Groups { get; init; } = [];
+    public Sol.Core.Routing.RouteRule[] ImportedRules { get; init; } = [];
+    public RuleProvider[] RuleProviders { get; init; } = [];
+    public string? SelectedGroupId { get; init; }
     public void Validate()
     {
         if (Profiles is null || Subscriptions is null || Favorites is null || Profiles.Length > 10000 || Subscriptions.Length > 1000)
@@ -33,6 +37,13 @@ public sealed record ProfileCatalogState
         if (ids.Count != Profiles.Length || subscriptions.Count != Subscriptions.Length ||
             Profiles.Any(p => !subscriptions.Contains(p.SubscriptionId)) || Favorites.Any(id => !ids.Contains(id)) ||
             (SelectedId is not null && !ids.Contains(SelectedId))) throw new InvalidDataException("Нарушены связи каталога профилей.");
+        if (Groups is null || ImportedRules is null || RuleProviders is null || RuleProviders.Length > 1000 ||
+            Groups.Any(g => g.SubscriptionId is not null && !subscriptions.Contains(g.SubscriptionId)) ||
+            (SelectedGroupId is not null && !Groups.Any(g => g.Id == SelectedGroupId))) throw new InvalidDataException("Нарушены связи групп.");
+        ProxyGroup.ValidateAll(Groups, Profiles);
+        if (RuleProviders.Select(p => p.Id).Distinct().Count() != RuleProviders.Length || RuleProviders.Any(p => !subscriptions.Contains(p.SubscriptionId))) throw new InvalidDataException("Нарушены связи источников правил.");
+        foreach (var provider in RuleProviders) provider.Validate();
+        (new Sol.Core.Routing.RoutingState { Rules = ImportedRules }).Validate();
     }
     public override string ToString() => $"ProfileCatalogState {{ Profiles = {Profiles.Length}, Subscriptions = {Subscriptions.Length} }}";
 }
@@ -42,7 +53,11 @@ public interface IProfileCatalogStore
     ProfileCatalogSnapshot Load();
     ProfileCatalogSnapshot Save(ProfileCatalogState value, Guid expectedRevision);
 }
-public interface IProxyImporter { IReadOnlyList<ImportedProxy> Parse(string content); }
+public interface IProxyImporter
+{
+    IReadOnlyList<ImportedProxy> Parse(string content);
+    ImportedConfiguration ParseConfiguration(string content) => new(Parse(content), [], []);
+}
 public sealed record SubscriptionContent(string Text, DateTimeOffset? ExpiresAt, string? Title = null)
 {
     public override string ToString() => "SubscriptionContent { Text = [redacted] }";

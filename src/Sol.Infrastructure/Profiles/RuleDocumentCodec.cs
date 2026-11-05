@@ -1,12 +1,13 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Sol.Core.Routing;
+using Sol.Core.Profiles;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Core;
 
 namespace Sol.Infrastructure.Profiles;
 
-public sealed class RuleDocumentCodec : IRuleDocumentCodec
+public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = null) : IRuleDocumentCodec
 {
     private const string Disabled = "__SOL_DISABLED__:";
     public IReadOnlyList<RouteRule> Parse(string text)
@@ -34,16 +35,14 @@ public sealed class RuleDocumentCodec : IRuleDocumentCodec
                 if (node is not YamlScalarNode { Value: { } value }) throw new InvalidOperationException("Каждое правило должно быть строкой TYPE,значение,действие.");
                 var enabled = !value.StartsWith(Disabled, StringComparison.Ordinal);
                 if (!enabled) value = value[Disabled.Length..];
-                var parts = value.Split(',', StringSplitOptions.TrimEntries);
-                if (parts.Length is < 3 or > 4 || (parts.Length == 4 && parts[3] != "no-resolve")) throw new InvalidOperationException("Ожидается TYPE,значение,действие.");
-                var kind = parts[0].ToUpperInvariant() switch { "DOMAIN" => RouteKind.FullDomain, "DOMAIN-SUFFIX" => RouteKind.Domain,
-                    "DOMAIN-KEYWORD" => RouteKind.Keyword, "IP-CIDR" or "IP-CIDR6" => RouteKind.Ip, "GEOSITE" => RouteKind.Geosite,
-                    "GEOIP" => RouteKind.Geoip, "PROCESS-NAME" or "PROCESS-PATH" => RouteKind.Process, "CUSTOM-GEOSITE" => RouteKind.CustomSet,
-                    _ => throw new InvalidOperationException("Неподдерживаемый тип условия.") };
-                var action = parts[2].ToUpperInvariant() switch { "PROXY" => RouteAction.Proxy, "DIRECT" => RouteAction.Direct,
+                var parsed = ProxyImporter.ParsePolicyRule(value);var target = parsed.Target;
+                var named = groups?.Invoke().Where(g => g.Name == target).ToArray() ?? [];
+                var targetId = target.StartsWith("GROUP:", StringComparison.Ordinal) ? target[6..] : named.Length == 1 ? named[0].Id :
+                    target is "REJECT-DROP" or "PASS" or "COMPATIBLE" ? target : null;
+                var action = targetId is not null ? RouteAction.Group : target.ToUpperInvariant() switch { "PROXY" => RouteAction.Proxy, "DIRECT" => RouteAction.Direct,
                     "ZAPRET" => RouteAction.Zapret, "AUTO" => RouteAction.Auto, "REJECT" or "BLOCK" => RouteAction.Reject,
                     _ => throw new InvalidOperationException("Неподдерживаемое действие правила.") };
-                result.Add(new(Guid.NewGuid().ToString("N"), kind, RuleInput.NormalizeValue(kind, parts[1]), action, enabled));
+                result.Add(new(Guid.NewGuid().ToString("N"), parsed.Kind, parsed.Value, action, enabled, TargetId: targetId, NoResolve: parsed.NoResolve));
             }
             (new RoutingState { Rules = result.ToArray() }).Validate();
             return result;
@@ -58,9 +57,12 @@ public sealed class RuleDocumentCodec : IRuleDocumentCodec
         {
             var kind = rule.Kind switch { RouteKind.Domain => "DOMAIN-SUFFIX", RouteKind.FullDomain => "DOMAIN", RouteKind.Keyword => "DOMAIN-KEYWORD",
                 RouteKind.Ip => rule.Value.Contains(':') ? "IP-CIDR6" : "IP-CIDR", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP",
-                RouteKind.Process => rule.Value.Contains('/') ? "PROCESS-PATH" : "PROCESS-NAME", RouteKind.CustomSet => "CUSTOM-GEOSITE", _ => throw new InvalidOperationException("Неизвестный тип.") };
-            var action = rule.Action switch { RouteAction.Proxy => "PROXY", RouteAction.Direct => "DIRECT", RouteAction.Zapret => "ZAPRET", RouteAction.Auto => "AUTO", _ => "REJECT" };
-            var value = $"{kind},{rule.Value},{action}";
+                RouteKind.Process => rule.Value.Contains('/') ? "PROCESS-PATH" : "PROCESS-NAME", RouteKind.CustomSet => "CUSTOM-GEOSITE", RouteKind.Native => "", _ => throw new InvalidOperationException("Неизвестный тип.") };
+            var action = rule.Action switch { RouteAction.Proxy => "PROXY", RouteAction.Direct => "DIRECT", RouteAction.Zapret => "ZAPRET", RouteAction.Auto => "AUTO", RouteAction.Group => "GROUP:" + rule.TargetId, _ => "REJECT" };
+            if (rule.Action == RouteAction.Group && groups?.Invoke().FirstOrDefault(g => g.Id == rule.TargetId) is { } target &&
+                groups().Count(g => g.Name == target.Name) == 1 && !target.Name.Contains(',') && target.Name is not ("PROXY" or "DIRECT" or "REJECT" or "AUTO" or "ZAPRET" or "BLOCK" or "GLOBAL" or "PASS" or "COMPATIBLE"))
+                action = target.Name;
+            var value = (rule.Kind == RouteKind.Native ? rule.Value : $"{kind},{rule.Value}") + "," + action + (rule.NoResolve ? ",no-resolve" : "");
             // YAML quoting must round-trip colons, quotes, hashes and process names.
             var quoted = System.Text.Json.JsonSerializer.Serialize(value);
             result.Append("  ").Append(rule.Enabled ? "- " : "# - ").Append(quoted).Append('\n');

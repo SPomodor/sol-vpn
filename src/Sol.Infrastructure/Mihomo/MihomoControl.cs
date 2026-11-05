@@ -8,7 +8,7 @@ namespace Sol.Infrastructure.Mihomo;
 public sealed class MihomoControl : IMihomoControl, IDisposable
 {
     private readonly HttpClient _client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
-        ConnectTimeout = TimeSpan.FromSeconds(3), MaxResponseHeadersLength = 16 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 65536 };
+        ConnectTimeout = TimeSpan.FromSeconds(3), MaxResponseHeadersLength = 16 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 20 * 1024 * 1024 };
     public async Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);deadline.CancelAfter(TimeSpan.FromSeconds(8));
@@ -32,11 +32,38 @@ public sealed class MihomoControl : IMihomoControl, IDisposable
     }
     public async Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(port, secret, HttpMethod.Put, "/proxies/PROXY", new { name = engineName }, 5000, cancellationToken);
+        await SelectGroupAsync(port, secret, "PROXY", engineName, cancellationToken);
+    }
+    public async Task SelectGroupAsync(int port, string secret, string groupName, string memberName, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(port, secret, HttpMethod.Put, "/proxies/" + Uri.EscapeDataString(groupName), new { name = memberName }, 5000, cancellationToken);
     }
     public async Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken)
     {
         using var response = await SendAsync(port, secret, HttpMethod.Patch, "/configs", new { tun = new { enable = enabled } }, 30000, cancellationToken);
+    }
+    public async Task ReloadAsync(int port, string secret, string configuration, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(port, secret, HttpMethod.Put, "/configs?force=false", new { payload = configuration }, 30000, cancellationToken);
+    }
+    public async Task VerifyRuleProvidersAsync(int port, string secret, IReadOnlyList<string> names, CancellationToken cancellationToken)
+    {
+        if (names.Count == 0) return;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (true)
+            {
+                using var response = await SendAsync(port, secret, HttpMethod.Get, "/providers/rules", null, 5000, deadline.Token);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
+                if (json.RootElement.TryGetProperty("providers", out var providers) && names.All(name => providers.TryGetProperty(name, out var p) &&
+                    p.TryGetProperty("updatedAt", out var updated) && updated.ValueKind == JsonValueKind.String &&
+                    DateTimeOffset.TryParse(updated.GetString(), out var time) && time.Year > 1)) return;
+                await Task.Delay(1000, deadline.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        { throw new InvalidOperationException("mihomo не загрузил обязательные наборы правил подписки. Проверьте сеть и журнал."); }
     }
     public async Task<int> DelayAsync(int port, string secret, string engineName, string url, int timeoutMs, CancellationToken cancellationToken)
     {

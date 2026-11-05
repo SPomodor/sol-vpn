@@ -52,8 +52,21 @@ public sealed class MihomoEngine : IMihomoEngine
         finally
         {
             try { if (candidate is not null && File.Exists(candidate)) File.Delete(candidate); }
-            finally { _redactions = previousRedactions; _operations.Release(); }
+            finally { _operations.Release(); }
         }
+    }
+
+    public async Task RecordConfigurationAsync(string configuration, string secret, CancellationToken cancellationToken)
+    {
+        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var temporary = Path.Combine(_directory, "config.next.json");
+        try
+        {
+            _redactions = _redactions.Concat(CollectSecrets(configuration, secret)).Distinct().OrderByDescending(value => value.Length).ToArray();
+            await File.WriteAllTextAsync(temporary, configuration, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+            File.Move(temporary, Path.Combine(_directory, "config.json"), overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary);_operations.Release(); }
     }
 
     public async Task StartAsync(string configuration, int controllerPort, string secret, CancellationToken cancellationToken)
@@ -232,7 +245,7 @@ public sealed class MihomoEngine : IMihomoEngine
         if (configuration.Length > 16 * 1024 * 1024) throw new InvalidOperationException("Слишком большая конфигурация ядра.");
         using var document = JsonDocument.Parse(configuration, new() { MaxDepth = 32 });
         var values = new HashSet<string>(StringComparer.Ordinal) { controllerSecret };
-        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "token", "username"];
+        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "token", "username", "url"];
         void Visit(JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.Object)

@@ -42,18 +42,23 @@ public sealed class ConnectionTests
         { Starts++;StartedConfiguration = configuration; Snapshot = new(EnginePhase.Running); Changed?.Invoke(Snapshot); return Task.CompletedTask; }
         public Task StopAsync(CancellationToken token = default)
         { Stops++; Snapshot = new(EnginePhase.Stopped); Changed?.Invoke(Snapshot); return Task.CompletedTask; }
+        public Task RecordConfigurationAsync(string configuration, string secret, CancellationToken token) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
     private sealed class Control : IMihomoControl
     {
         public bool RejectListeners;
         public bool RejectTun;
+        public int ReloadFailures, SelectFailures;
         public List<string> Calls = [];
         public Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken token)
         { Calls.Add("verify-" + tun);return RejectListeners || RejectTun && tun ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask; }
         public string? Selected;
-        public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Calls.Add("select");Selected = name; return Task.CompletedTask; }
+        public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Calls.Add("select");if (SelectFailures > 0) { SelectFailures--;throw new InvalidOperationException("selection failed"); }Selected = name; return Task.CompletedTask; }
         public Task SetTunAsync(int port, string secret, bool enabled, CancellationToken token) { Calls.Add("tun-" + enabled);return Task.CompletedTask; }
+        public Task ReloadAsync(int port, string secret, string configuration, CancellationToken token) { Calls.Add("reload");if (ReloadFailures > 0) { ReloadFailures--;throw new InvalidOperationException("reload failed"); }return Task.CompletedTask; }
+        public Task SelectGroupAsync(int port, string secret, string group, string member, CancellationToken token) { Calls.Add("group-select");return Task.CompletedTask; }
+        public Task VerifyRuleProvidersAsync(int port, string secret, IReadOnlyList<string> names, CancellationToken token) => Task.CompletedTask;
         public Task<int> DelayAsync(int port, string secret, string name, string url, int timeout, CancellationToken token) => Task.FromResult(1);
     }
     private sealed class Session(Action release) : IDisposable { public void Dispose() => release(); }
@@ -178,6 +183,52 @@ public sealed class ConnectionTests
         await connection.ReconnectAsync(Request(), default);
         Assert.Equal(2, engine.Starts);Assert.Equal(1, engine.Stops);
         await connection.DisconnectAsync();Assert.Equal(original, proxy.State);
+    }
+
+    [Fact]
+    public async Task ProxyTunRoundtripUsesApiAndKeepsEngineAndOriginalProxyJournal()
+    {
+        var proxy = new Proxy();var original = proxy.State;var engine = new Engine();var control = new Control();
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new()), () => new(), () => true, tunAvailable: () => true);
+        var request = Request();await connection.ConnectAsync(request, true, default);control.Calls.Clear();
+        await connection.SwitchAsync(request with { Capture = CaptureMode.Tun }, default);
+        Assert.Equal(original, proxy.State);Assert.Contains("tun-True", control.Calls);Assert.DoesNotContain("reload", control.Calls);
+        await connection.SwitchAsync(request, default);
+        Assert.Contains("tun-False", control.Calls);Assert.Equal(1, engine.Starts);Assert.Equal(0, engine.Stops);
+        await connection.DisconnectAsync();Assert.Equal(original, proxy.State);
+    }
+
+    [Fact]
+    public async Task FailedLiveReloadRollsBackWithoutRestartingWorkingEngine()
+    {
+        var engine = new Engine();var control = new Control();var proxy = new Proxy();
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new()), () => new(), () => false);
+        await connection.ConnectAsync(Request(), true, default);var access = connection.Controller;
+        control.ReloadFailures = 1;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request() with { Global = true }, default));
+        Assert.Contains("восстановлен", error.Message);Assert.Equal(2, control.Calls.Count(c => c == "reload"));
+        Assert.Equal(ConnectionPhase.Connected, connection.Snapshot.Phase);Assert.Equal(access, connection.Controller);Assert.Equal(1, engine.Starts);Assert.Equal(0, engine.Stops);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task FailedSelectionRestoresPreviousTargetOrStopsUnconfirmedSession(int failures)
+    {
+        var engine = new Engine();var control = new Control();var proxy = new Proxy();var original = proxy.State;
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new()), () => new(), () => false);
+        await connection.ConnectAsync(Request(), true, default);control.SelectFailures = failures;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request("two"), default));
+        Assert.Equal(1, engine.Starts);
+        if (failures == 1)
+        {
+            Assert.Equal(ConnectionPhase.Connected, connection.Snapshot.Phase);Assert.Equal("one", connection.Snapshot.ActiveProfileId);
+            Assert.Equal("SOL-one", control.Selected);Assert.Equal(0, engine.Stops);
+        }
+        else
+        {
+            Assert.Equal(ConnectionPhase.Faulted, connection.Snapshot.Phase);Assert.Equal(1, engine.Stops);Assert.Equal(original, proxy.State);
+        }
     }
     [Fact]
     public async Task ControllerReadinessAloneCannotApplyWindowsProxyOrReportConnected()

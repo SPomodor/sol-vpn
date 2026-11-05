@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Sol.Core.Profiles;
 
-public sealed class ProfileCatalog
+public sealed partial class ProfileCatalog
 {
     private readonly IProfileCatalogStore _store;
     private readonly IProxyImporter _importer;
@@ -22,8 +22,19 @@ public sealed class ProfileCatalog
         var remote = Uri.TryCreate(input.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == "https";
         var expected = subscriptionId is null ? null : State.Subscriptions.FirstOrDefault(s => s.Id == subscriptionId);
         var content = remote ? await _source.FetchAsync(uri!, cancellationToken).ConfigureAwait(false) : new SubscriptionContent(input, null);
-        var imported = _importer.Parse(content.Text);
-        if (imported.Count == 0) throw new InvalidOperationException("Подписка не содержит поддерживаемых серверов.");
+        var document = _importer.ParseConfiguration(content.Text);
+        var providerProxies = new Dictionary<string, ImportedProxy[]>();
+        var importedCount = document.Proxies.Count;
+        foreach (var provider in document.ProxyProviders ?? [])
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var loaded = await _source.FetchAsync(provider.Url, cancellationToken).ConfigureAwait(false);
+            var nodes = _importer.Parse(loaded.Text).ToArray();
+            if ((importedCount += nodes.Length) > 10000) throw new InvalidOperationException("Суммарный размер источников превышает 10000 серверов.");
+            if (!providerProxies.TryAdd(provider.Name, nodes)) throw new InvalidOperationException("Повторяющийся источник серверов.");
+        }
+        IReadOnlyList<ImportedProxy> imported = document.Proxies.Concat(providerProxies.Values.SelectMany(value => value)).ToArray();
+        if (imported.Count == 0 || imported.Count > 10000) throw new InvalidOperationException("Подписка должна содержать от 1 до 10000 поддерживаемых серверов.");
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -45,17 +56,38 @@ public sealed class ProfileCatalog
                 (old.AutomaticName || remote && old.Name == uri!.IdnHost);
             var title = automatic ? content.Title ?? old?.Name ?? (remote ? uri!.IdnHost : "Локальный импорт") : name.Trim();
             var subscription = new Subscription(id, title[..Math.Min(title.Length, 128)], remote ? uri!.AbsoluteUri : "", DateTimeOffset.UtcNow, content.ExpiresAt, automatic);
+            var policy = ResolvePolicy(id, document, imported, profiles, providerProxies, state.Groups, state.Profiles);
+            var groups = state.Groups.Where(g => g.SubscriptionId != id).Concat(policy.Groups).ToArray();
+            var available = merged.Select(p => p.Id).Concat(groups.Select(g => g.Id)).Concat(["DIRECT", "REJECT"]).ToHashSet();
+            string? Repair(string? member)
+            {
+                if (member is null || available.Contains(member)) return member;
+                var oldProfile = state.Profiles.FirstOrDefault(p => p.Id == member && p.SubscriptionId == id);
+                var replacement = oldProfile is null ? [] : profiles.Where(p => p.Name == oldProfile.Name).ToArray();
+                return replacement.Length == 1 ? replacement[0].Id : null;
+            }
+            groups = groups.Select(g =>
+            {
+                if (g.SubscriptionId is not null) return g;
+                var members = g.Members.Select(Repair).OfType<string>().Distinct().ToArray();
+                if (members.Length == 0) members = ["REJECT"];
+                var selected = Repair(g.SelectedMemberId);
+                return g with { Members = members, SelectedMemberId = selected is not null && members.Contains(selected) ? selected : members[0] };
+            }).ToArray();
             await CommitAsync(state with { Profiles = merged,
+                Groups = groups, ImportedRules = state.ImportedRules.Where(r => r.SubscriptionId != id).Concat(policy.Rules).ToArray(),
+                RuleProviders = state.RuleProviders.Where(p => p.SubscriptionId != id).Concat(policy.RuleProviders).ToArray(),
+                SelectedGroupId = groups.Any(g => g.Id == state.SelectedGroupId) ? state.SelectedGroupId : null,
                 Subscriptions = state.Subscriptions.Where(s => s.Id != id).Append(subscription).ToArray(),
-                Favorites = state.Favorites.Where(ids.Contains).ToArray(),
-                SelectedId = state.SelectedId is { } selected && ids.Contains(selected) ? selected : merged.FirstOrDefault()?.Id }, cancellationToken).ConfigureAwait(false);
+                Favorites = state.Favorites.Select(Repair).OfType<string>().Where(ids.Contains).Distinct().ToArray(),
+                SelectedId = Repair(state.SelectedId) is { } selected && ids.Contains(selected) ? selected : merged.FirstOrDefault()?.Id }, cancellationToken).ConfigureAwait(false);
             return profiles.Length;
         }
         finally { _operations.Release(); }
     }
 
     public Task SelectAsync(string id, CancellationToken token = default) => UpdateAsync(state =>
-        state.Profiles.Any(p => p.Id == id) ? state with { SelectedId = id } : throw new InvalidOperationException("Сервер больше не существует."), token);
+        state.Profiles.Any(p => p.Id == id) ? state with { SelectedId = id, SelectedGroupId = null } : throw new InvalidOperationException("Сервер больше не существует."), token);
     public Task ToggleFavoriteAsync(string id, CancellationToken token = default) => UpdateAsync(state =>
     {
         if (!state.Profiles.Any(p => p.Id == id)) throw new InvalidOperationException("Сервер больше не существует.");
@@ -65,7 +97,11 @@ public sealed class ProfileCatalog
     {
         var remaining = state.Profiles.Where(p => p.SubscriptionId != id).ToArray();
         var ids = remaining.Select(p => p.Id).ToHashSet();
+        var removed = state.Groups.Where(g => g.SubscriptionId == id).Select(g => g.Id).Concat(state.Profiles.Where(p => p.SubscriptionId == id).Select(p => p.Id)).ToHashSet();
+        if (state.Groups.Any(g => g.SubscriptionId != id && g.Members.Any(removed.Contains))) throw new InvalidOperationException("Серверы подписки используются другими группами. Сначала измените эти группы.");
         return state with { Profiles = remaining, Subscriptions = state.Subscriptions.Where(s => s.Id != id).ToArray(),
+            Groups = state.Groups.Where(g => g.SubscriptionId != id).ToArray(), ImportedRules = state.ImportedRules.Where(r => r.SubscriptionId != id).ToArray(),
+            RuleProviders = state.RuleProviders.Where(p => p.SubscriptionId != id).ToArray(), SelectedGroupId = removed.Contains(state.SelectedGroupId ?? "") ? null : state.SelectedGroupId,
             Favorites = state.Favorites.Where(ids.Contains).ToArray(), SelectedId = state.SelectedId is { } selected && ids.Contains(selected) ? selected : remaining.FirstOrDefault()?.Id };
     }, token);
 
@@ -77,6 +113,7 @@ public sealed class ProfileCatalog
     }
     private async Task CommitAsync(ProfileCatalogState value, CancellationToken token)
     {
+        value.Validate();
         var revision = _snapshot.Revision;
         _snapshot = await Task.Run(() => _store.Save(value, revision), token).ConfigureAwait(false);
         Changed?.Invoke();

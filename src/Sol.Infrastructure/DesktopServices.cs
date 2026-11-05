@@ -34,7 +34,7 @@ public sealed class DesktopServices : IAsyncDisposable
     {
         _preferences = preferences;
         Profiles = new(new ProtectedProfileCatalogStore(dataDirectory), new ProxyImporter(), _subscriptions);
-        Routing = new(new ProtectedRoutingStore(dataDirectory), new RuleDocumentCodec());
+        Routing = new(new ProtectedRoutingStore(dataDirectory), new RuleDocumentCodec(() => Profiles.State.Groups));
         using var process = Process.GetCurrentProcess();
         var owner = new ProxyOwner(Guid.NewGuid(), process.Id, process.StartTime.ToUniversalTime());
         var proxy = new SystemProxyCoordinator(new WinInetProxySettings(), new ProtectedProxyJournal(dataDirectory), owner, IsAlive);
