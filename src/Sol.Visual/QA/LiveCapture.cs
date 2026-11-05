@@ -296,9 +296,16 @@ public sealed partial class MainWindow
         foreach (var item in targets)
         {
             var choice = (RuleActionChoice)item.Tag;
-            if (item.FontWeight.Weight != (choice.Emphasized ? Microsoft.UI.Text.FontWeights.Bold.Weight : Microsoft.UI.Text.FontWeights.Normal.Weight))
-                throw new InvalidOperationException("Rule target emphasis is incorrect.");
+            if (item.FontWeight.Weight != Microsoft.UI.Text.FontWeights.Normal.Weight || item.Content is not Features.Rules.RuleTargetVisual visual || (visual.Glyph.Length > 0) != choice.Emphasized)
+                throw new InvalidOperationException("Rule targets should use icons for groups/special actions and plain text for servers.");
         }
+        target.IsDropDownOpen = true;await Task.Delay(150);
+        var popup = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot)
+            .LastOrDefault(p => p.Child is FrameworkElement content && VisualElements<Microsoft.UI.Xaml.Controls.ComboBoxItem>(content).Count() > 1)?.Child as FrameworkElement
+            ?? throw new InvalidOperationException("Rule target menu did not open.");
+        if (!VisualElements<Microsoft.UI.Xaml.Controls.FontIcon>(popup).Any(icon => icon.Glyph == "\uE945" && icon.Visibility == Visibility.Visible))
+            throw new InvalidOperationException("Special target icons are not rendered in the menu.");
+        await CaptureAsync(Path.Combine(directory, "rule-target-icons-menu.png"), popup);target.IsDropDownOpen = false;
         target.SelectedItem = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleActionChoice)item.Tag).Value == "group:" + server.Id);
         var combined = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(dialog, box => box.Content?.ToString() == "Использовать также zapret")!;
         if (combined.Visibility != Visibility.Visible) throw new InvalidOperationException("Combined zapret option missing for a server target.");

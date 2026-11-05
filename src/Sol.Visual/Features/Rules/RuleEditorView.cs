@@ -5,9 +5,24 @@ using static Sol.Visual.Shared.UiElements;
 
 namespace Sol.Visual.Features.Rules;
 
+public sealed record RuleTargetVisual(string Label, string Glyph)
+{
+    public Visibility IconVisibility => Glyph.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public override string ToString() => Label;
+}
+
 // The dialog and in-place editor share the same draft, validation and save path.
 public sealed class RuleEditorView : StackPanel
 {
+    private static readonly DataTemplate TargetTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="{Binding Glyph}" Visibility="{Binding IconVisibility}" FontSize="15"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Label}" FontWeight="Normal" VerticalAlignment="Center" />
+            </StackPanel>
+        </DataTemplate>
+        """);
     private readonly ComboBox _kind;
     private readonly ComboBox _action;
     private readonly AutoSuggestBox _value;
@@ -29,7 +44,12 @@ public sealed class RuleEditorView : StackPanel
         _value = new AutoSuggestBox { Header = compact ? null : "Значение", Text = condition.Value, PlaceholderText = condition.Example, MinWidth = 0, MinHeight = 36 };
         var targetItems = targets.Select(target =>
         {
-            var item = new ComboBoxItem { Tag = target, Content = target.Label, FontWeight = target.Emphasized ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal };
+            var glyph = !target.Emphasized ? "" : target.Value switch
+            {
+                "direct" => "\uE774", "zapret" => "\uE945", "block" => "\uE733",
+                _ => target.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) ? "\uE8AB" : "\uE8F1"
+            };
+            var item = new ComboBoxItem { Tag = target, Content = new RuleTargetVisual(target.Label, glyph), ContentTemplate = TargetTemplate, FontWeight = Microsoft.UI.Text.FontWeights.Normal };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, target.Label);return item;
         }).ToArray();
         _action = new ComboBox { Header = compact ? null : "Действие", ItemsSource = targetItems, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, MinHeight = 36,
@@ -76,7 +96,7 @@ public sealed class RuleEditorView : StackPanel
         {
             _error.Visibility = Visibility.Collapsed;
             var target = ((_action.SelectedItem as ComboBoxItem)?.Tag as RuleActionChoice)?.Value ?? "";
-            _action.FontWeight = ((_action.SelectedItem as ComboBoxItem)?.Tag as RuleActionChoice)?.Emphasized == true ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+            _action.FontWeight = Microsoft.UI.Text.FontWeights.Normal;
             _combined.Visibility = target == "vpn" || target.StartsWith("group:", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
             foreach (ComboBoxItem item in _kind.Items)
             {
