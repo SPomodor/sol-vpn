@@ -15,6 +15,10 @@ public sealed partial class MainWindow
             if (Model.IsDemo || _foundation.Live is null || _foundation.StartupError is not null)
                 throw new InvalidOperationException("Live services were not initialized.");
             if (Model.Profiles.Count != 0) throw new InvalidOperationException("Live QA did not start with an isolated empty catalog.");
+            if (Environment.GetCommandLineArgs().Contains("--check-subscription-import"))
+            {
+                await VerifyProvidedSubscriptionAsync(directory);File.WriteAllText(report, "PASS: actual subscription configuration Add/Save, replacement, deletion and re-add through WinUI; WireGuard RU FAST persisted and displayed in PROXY. Isolated storage, no network capture.");return;
+            }
             await CheckAsyncToggleAsync();
             if (Environment.GetCommandLineArgs().Contains("--check-telegram"))
             {
@@ -97,6 +101,45 @@ public sealed partial class MainWindow
         finally { _exiting = true;Close();Application.Current.Exit(); }
     }
 
+    private async Task VerifyProvidedSubscriptionAsync(string directory)
+    {
+        var fixture = Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith("--subscription-fixture="))?[23..];
+        var url = fixture is null ? Environment.GetEnvironmentVariable("SOL_QA_SUBSCRIPTION_URL") ?? throw new InvalidOperationException("QA subscription not supplied.")
+            : await Infrastructure.SelectedTextFiles.ReadProtectedQaFixtureAsync(fixture);
+        async Task Invoke(Microsoft.UI.Xaml.Controls.Button button)
+        {
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button)
+                .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();await Task.Delay(100);
+        }
+        async Task Add()
+        {
+            var pending = SubscriptionDialogAsync();await Task.Delay(100);
+            var dialog = _activeDialog ?? throw new InvalidOperationException("Subscription dialog missing.");
+            var input = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBox>(dialog, box => box.Header?.ToString()?.StartsWith("HTTPS-ссылка") == true)!;
+            input.Text = url;
+            await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(dialog, b => b.Name == "PrimaryButton")!);
+            await pending.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        void Verify()
+        {
+            var server = Model.Profiles.SingleOrDefault(p => p.Name.Equals("RU FAST", StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("RU FAST missing after actual UI import.");
+            var group = Model.ProxyGroups.Single(g => g.Name == "PROXY");
+            if (Model.ServerProtocol(server.Id) != "WireGuard" || !group.Members.Contains(server.Id) || group.Kind != Sol.Core.Profiles.ProxyGroupKind.Select)
+                throw new InvalidOperationException("WireGuard/group projection differs from source.");
+            Model.Page = "servers";_serversTab = "Серверы";RefreshPage();_pageHost.UpdateLayout();
+            if (Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_pageHost, b => b.Tag?.ToString() == group.Id + ":" + server.Id) is null)
+                throw new InvalidOperationException("RU FAST persisted but its member tile is missing.");
+        }
+        await Add();Verify();await CaptureAsync(Path.Combine(directory, "after-add.png"), _root);
+        var subscription = Model.Subscriptions.Single();
+        if (fixture is null) { Model.RefreshSubscriptionCommand.Execute(subscription);await Model.RefreshSubscriptionCommand.Execution; }
+        else await Model.UpdateSubscriptionAsync(subscription, url, subscription.Name);
+        Verify();await CaptureAsync(Path.Combine(directory, "after-refresh.png"), _root);
+        Model.DeleteSubscriptionCommand.Execute(Model.Subscriptions.Single());await Model.DeleteSubscriptionCommand.Execution;
+        if (Model.Subscriptions.Count != 0 || Model.Profiles.Count != 0) throw new InvalidOperationException("QA deletion incomplete.");
+        await Add();Verify();await CaptureAsync(Path.Combine(directory, "after-readd.png"), _root);
+    }
     private async Task CheckAsyncToggleAsync()
     {
         var enabled = false;

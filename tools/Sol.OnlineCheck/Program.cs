@@ -19,6 +19,7 @@ Directory.CreateDirectory(directory);
 var results = new System.Collections.Concurrent.ConcurrentBag<CheckResult>();
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 var token = deadline.Token;
+var suppliedSubscriptionUrl = args.Contains("--subscription-stdin") || args.Contains("--compare-saved-url") ? (await Console.In.ReadToEndAsync(token)).Trim() : null;
 async Task Check(string name, Func<Task<(bool Passed, object Detail)>> action)
 {
     var watch = Stopwatch.StartNew();
@@ -41,16 +42,27 @@ if (args.Contains("--subscription-policy") || args.Contains("--subscription-stdi
     using var source = new HttpsSubscriptionSource();using var diagnostics = new MihomoDiagnostics();
     var totalProfiles = 0;var totalGroups = 0;var totalRules = 0;var index = 0;
     var metadata = new List<object>();
-    var urls = args.Contains("--subscription-stdin") ? new[] { (await Console.In.ReadToEndAsync(token)).Trim() } : state.Subscriptions.Where(s => s.Url.Length > 0).Select(s => s.Url).Distinct().ToArray();
+    var urls = args.Contains("--subscription-stdin") ? new[] { suppliedSubscriptionUrl! } : state.Subscriptions.Where(s => s.Url.Length > 0).Select(s => s.Url).Distinct().ToArray();
     foreach (var subscriptionUrl in urls)
     {
         var target = Path.Combine(directory, "subscription-" + index++);
         var response = await source.FetchAsync(new Uri(subscriptionUrl), token);
+        if (args.Contains("--compare-useragents"))
+            foreach (var agent in new[] { "mihomo/1.19.15", "ClashMetaForAndroid/2.11.17", "clash-verge/v2.4.0" })
+            {
+                using var variantSource = new HttpsSubscriptionSource(new SubscriptionAgentHandler(agent));
+                var variant = new ProxyImporter().ParseConfiguration((await variantSource.FetchAsync(new Uri(subscriptionUrl), token)).Text);
+                metadata.Add(new { Agent = agent, Profiles = variant.Proxies.Count, HasRuFast = variant.Proxies.Any(p => p.Name.Contains("RU FAST", StringComparison.OrdinalIgnoreCase)),
+                    WireGuard = variant.Proxies.Count(p => p.Parameters.GetProperty("type").GetString() == "wireguard") });
+            }
         var yaml = new YamlDotNet.RepresentationModel.YamlStream();yaml.Load(new StringReader(response.Text));
         var root = yaml.Documents[0].RootNode as YamlDotNet.RepresentationModel.YamlMappingNode;
         var warp = root?.Children.FirstOrDefault(p => p.Key.ToString() == "warp-common").Value as YamlDotNet.RepresentationModel.YamlMappingNode;
         var catalog = new Sol.Core.Profiles.ProfileCatalog(new ProtectedProfileCatalogStore(target), new ProxyImporter(), source);
         await catalog.ImportAsync(response.Text, "Subscription QA", null, token);
+        if (args.Contains("--save-fixture"))
+            await File.WriteAllBytesAsync(Path.Combine(target, "source-qa.dat"), System.Security.Cryptography.ProtectedData.Protect(
+                System.Text.Encoding.UTF8.GetBytes(response.Text), System.Text.Encoding.UTF8.GetBytes("SOL.subscription.qa"), System.Security.Cryptography.DataProtectionScope.CurrentUser), token);
         var imported = catalog.State;
         var runtime = Path.Combine(target, "runtime");
         using var geo = new GeoDataCatalog(Path.Combine(target, "geo"));
@@ -77,12 +89,16 @@ if (args.Contains("--inspect-routing")) tasks.Add(Check("routing-metadata", () =
     var settings = new Sol.Infrastructure.Settings.ProtectedPreferencesStore(data).Load().Value;
     var routes = new ProtectedRoutingStore(data).Load().Value;
     var saved = new ProtectedProfileCatalogStore(data).Load().Value;
-    var expectedUrl = args.Contains("--compare-saved-url") ? Console.In.ReadToEnd().Trim() : null;
+    var expectedUrl = args.Contains("--compare-saved-url") ? suppliedSubscriptionUrl : null;
     var ruFast = saved.Profiles.Where(p => p.Name.Contains("RU FAST", StringComparison.OrdinalIgnoreCase)).Select(p => p.Id).ToHashSet();
     return Task.FromResult<(bool, object)>((true, new { settings.AutoPreferVpn, settings.GlobalRouting,
         SavedCatalog = new { Profiles = saved.Profiles.Length, HasRuFast = ruFast.Count > 0,
             Protocols = saved.Profiles.GroupBy(p => p.Parameters.GetProperty("type").GetString()).Select(g => new { Type = g.Key, Count = g.Count() }).ToArray(),
             Subscriptions = saved.Subscriptions.Select(s => new { s.UpdatedAt, Profiles = saved.Profiles.Count(p => p.SubscriptionId == s.Id), MatchesExpectedUrl = expectedUrl is null ? (bool?)null : s.Url == expectedUrl,
+                Host = Uri.TryCreate(s.Url, UriKind.Absolute, out var location) ? location.Host : null,
+                SamePathAsExpected = expectedUrl is not null && Uri.TryCreate(expectedUrl, UriKind.Absolute, out var expected) && Uri.TryCreate(s.Url, UriKind.Absolute, out var current) && current.AbsolutePath == expected.AbsolutePath,
+                ContainsExpectedSubscriptionId = expectedUrl is not null && Uri.TryCreate(expectedUrl, UriKind.Absolute, out var expectedId) && Uri.TryCreate(s.Url, UriKind.Absolute, out var savedId) && savedId.AbsolutePath.Contains(expectedId.Segments.Last().Trim('/'), StringComparison.Ordinal),
+                QueryNames = Uri.TryCreate(s.Url, UriKind.Absolute, out var savedLocation) ? savedLocation.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(part => part.Split('=')[0]).ToArray() : [],
                 FormatSuffix = new[] { "clash", "mihomo", "xray", "sing-box", "singbox", "v2ray" }.FirstOrDefault(format => Uri.TryCreate(s.Url, UriKind.Absolute, out var uri) && uri.AbsolutePath.TrimEnd('/').EndsWith("/" + format, StringComparison.OrdinalIgnoreCase)) }).ToArray(),
             Groups = saved.Groups.Select(g => new { g.Name, g.Kind, Members = g.Members.Length, IncludesRuFast = g.Members.Any(ruFast.Contains) }).ToArray() },
         Rules = routes.Rules.GroupBy(rule => new { rule.Kind, rule.Action, rule.Enabled }).Select(group => new { group.Key, Count = group.Count() }).ToArray() }));
@@ -154,3 +170,9 @@ Console.WriteLine("Report: " + directory);
 return results.All(result => result.Passed) ? 0 : 1;
 
 internal sealed record CheckResult(string Name, bool Passed, object Detail, long Milliseconds);
+internal sealed class SubscriptionAgentHandler(string agent) : DelegatingHandler(new SocketsHttpHandler
+    { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(10) })
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    { request.Headers.UserAgent.Clear();request.Headers.UserAgent.ParseAdd(agent);return base.SendAsync(request, token); }
+}

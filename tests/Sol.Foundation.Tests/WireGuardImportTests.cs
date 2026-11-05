@@ -49,4 +49,15 @@ public sealed class WireGuardImportTests
         Assert.Equal("0000", node.Parameters.GetProperty("pre-shared-key").GetString());
         Assert.Throws<InvalidOperationException>(() => new ProxyImporter().Parse("proxies:\n- {name: Bad, type: wireguard, peers: []}"));
     }
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public void YamlWithUrlsAndWindowsTextBoxLineEndingsIsNotMisclassifiedAsUriList(string newline)
+    {
+        var text = ("# Template: https://example.invalid/template\nexternal-ui-url: https://example.invalid/ui\n" + Configuration).ReplaceLineEndings(newline);
+        var policy = new ProxyImporter().ParseConfiguration(text);
+        Assert.Equal("RU FAST", Assert.Single(policy.Proxies).Name);
+        Assert.Equal(ProxyGroupKind.Select, Assert.Single(policy.Groups).Kind);Assert.Single(policy.Rules);
+    }
 }

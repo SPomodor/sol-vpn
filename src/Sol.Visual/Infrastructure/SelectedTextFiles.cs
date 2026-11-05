@@ -4,6 +4,15 @@ namespace Sol.Visual.Infrastructure;
 
 internal static class SelectedTextFiles
 {
+    public static async Task<string> ReadProtectedQaFixtureAsync(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.Length > 6 * 1024 * 1024) throw new InvalidOperationException("QA fixture exceeds its limit.");
+        var bytes = await File.ReadAllBytesAsync(path);
+        var clear = System.Security.Cryptography.ProtectedData.Unprotect(bytes, Encoding.UTF8.GetBytes("SOL.subscription.qa"), System.Security.Cryptography.DataProtectionScope.CurrentUser);
+        if (clear.Length > 5 * 1024 * 1024) throw new InvalidOperationException("QA fixture exceeds its limit.");
+        return new UTF8Encoding(false, true).GetString(clear);
+    }
     public static async Task<string> ReadAsync(string path, int maximumBytes, int maximumCharacters)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);

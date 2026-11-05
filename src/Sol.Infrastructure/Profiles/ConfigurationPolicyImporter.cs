@@ -91,11 +91,11 @@ public sealed partial class ProxyImporter
     private static JsonObject? ReadRoot(string content)
     {
         if (content.Length > MaxCharacters) throw new InvalidOperationException("Конфигурация превышает 5 МБ.");
-        var text = content.Trim().TrimStart('\uFEFF');
+        var text = NormalizeInput(content);
         if (!text.Contains("://") && !text.StartsWith('{') && !text.Contains("proxies:"))
             try { text = DecodeBase64(text); } catch (Exception e) when (e is FormatException or System.Text.DecoderFallbackException) { }
         if (text.StartsWith('{')) return JsonNode.Parse(text, documentOptions: new() { MaxDepth = 32 }) as JsonObject;
-        if (text.StartsWith('[') || text.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Contains("://") == true) return null;
+        if (text.StartsWith('[') || IsUriLine(text.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#')))) return null;
         var yaml = new YamlStream();yaml.Load(new StringReader(text));var budget = 100000;
         if (yaml.Documents.Count != 1) throw new InvalidOperationException("Ожидается одна конфигурация.");
         return ConvertYaml(yaml.Documents[0].RootNode, 0, ref budget) as JsonObject;

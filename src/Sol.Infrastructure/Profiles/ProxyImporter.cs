@@ -17,7 +17,7 @@ public sealed partial class ProxyImporter : IProxyImporter
     public IReadOnlyList<ImportedProxy> Parse(string content)
     {
         if (string.IsNullOrWhiteSpace(content) || content.Length > MaxCharacters) throw new InvalidOperationException("Пустая или слишком большая конфигурация.");
-        var text = content.Trim().TrimStart('\uFEFF');
+        var text = NormalizeInput(content);
         if (!text.Contains("://") && !text.StartsWith('{') && !text.Contains("proxies:"))
         {
             try { text = DecodeBase64(text); }
@@ -33,7 +33,7 @@ public sealed partial class ProxyImporter : IProxyImporter
                 if (nodes is null) throw new InvalidOperationException("Нужен конфиг mihomo/Clash с proxies. Форматы Xray и sing-box напрямую не выполняются.");
                 proxies = nodes.Select(node => node as JsonObject ?? throw new InvalidOperationException("Некорректный сервер.")).ToArray();
             }
-            else if (text.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim().Contains("://") == true)
+            else if (IsUriLine(text.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#'))))
                 proxies = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(ParseUri).ToArray();
             else
             {
@@ -53,6 +53,13 @@ public sealed partial class ProxyImporter : IProxyImporter
         { throw new InvalidOperationException("Не удалось разобрать конфигурацию. Проверьте формат и поддерживаемые протоколы."); }
     }
 
+    private static string NormalizeInput(string content) => content.Trim().TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n');
+    private static bool IsUriLine(string? line)
+    {
+        if (line is null) return false;
+        var value = line.Trim();var separator = value.IndexOf("://", StringComparison.Ordinal);
+        return separator > 0 && char.IsAsciiLetter(value[0]) && value[..separator].All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.');
+    }
     private static ImportedProxy Normalize(JsonObject input)
     {
         var name = input["name"]?.ToString() ?? input["server"]?.ToString() ?? "Сервер";
