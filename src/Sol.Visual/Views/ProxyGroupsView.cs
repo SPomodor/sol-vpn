@@ -133,36 +133,6 @@ public sealed partial class MainWindow
         controls.Children.Add(Icon("\uE721", "Поиск в группе", () => { filter.Visibility = filter.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;expander.IsExpanded = true;if (filter.Visibility == Visibility.Visible) filter.Focus(FocusState.Programmatic); }));
         var ping = Icon("\uE9D9", "Проверить задержку серверов группы", async () => { if (!_preview) await Model.CheckServerPingsAsync(id is null ? standaloneMembers ?? Model.ScopedProfiles.Select(p => p.Id).ToArray() : Model.GroupProfileIds(id)); });
         controls.Children.Add(ping);
-        if (id is not null)
-        {
-            var menu = new MenuFlyout();
-            var modes = new MenuFlyoutSubItem { Text = "Режим группы" };
-            foreach (var kind in Enum.GetValues<ProxyGroupKind>())
-            {
-                var mode = new MenuFlyoutItem { Text = GroupKindName(kind) };
-                mode.Click += async (_, _) => { try { await Model.SetProxyGroupKindAsync(id, kind); } catch (Exception error) { Model.ReportOperationError(error); } };
-                modes.Items.Add(mode);
-            }
-            if (Group()?.SourceKind is not null)
-            {
-                var reset = new MenuFlyoutItem { Text = "Использовать режим подписки" };
-                reset.Click += async (_, _) => { try { await Model.SetProxyGroupKindAsync(id, null); } catch (Exception error) { Model.ReportOperationError(error); } };
-                modes.Items.Add(reset);
-            }
-            menu.Items.Add(modes);
-            if (Group()?.SubscriptionId is null)
-            {
-                var delete = new MenuFlyoutItem { Text = "Удалить группу" };
-                delete.Click += async (_, _) =>
-                {
-                    if (!await ConfirmAsync("Удалить группу?", "Серверы останутся в каталоге.")) return;
-                    try { await Model.DeleteProxyGroupAsync(id); } catch (Exception error) { Model.ReportOperationError(error); }
-                };
-                menu.Items.Add(delete);
-            }
-            var options = Icon("\uE712", "Действия с группой", () => { });options.Flyout = menu;controls.Children.Add(options);
-            WatchElement(options, Model, () => options.IsEnabled = !_preview && Model.CanConfigure);
-        }
         var header = new Grid { ColumnSpacing = 12, MinHeight = 50, HorizontalAlignment = HorizontalAlignment.Stretch };
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });header.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.Children.Add(icon);header.Children.Add(text);Grid.SetColumn(text, 1);header.Children.Add(controls);Grid.SetColumn(controls, 2);
@@ -265,7 +235,6 @@ public sealed partial class MainWindow
     }
     private static string GroupTypeLabel(ProxyGroupKind kind) => kind switch
     { ProxyGroupKind.Select => "Selector", ProxyGroupKind.UrlTest => "URLTest", ProxyGroupKind.Fallback => "Fallback", _ => "LoadBalance" };
-    private static string GroupKindName(ProxyGroupKind kind) => kind switch
-    { ProxyGroupKind.Select => "Ручной выбор", ProxyGroupKind.UrlTest => "Автовыбор по задержке", ProxyGroupKind.Fallback => "Резервирование", _ => "Балансировка подключений" };
+
 
 }

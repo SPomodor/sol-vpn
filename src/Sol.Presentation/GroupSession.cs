@@ -110,11 +110,6 @@ public sealed partial class ShellViewModel
         await RunLiveAsync(() => _catalog.SaveGroupAsync(group, _lifetime.Token));
         Notice("Группа сохранена.");
     }
-    public async Task SetProxyGroupKindAsync(string id, ProxyGroupKind? kind)
-    {
-        if (_catalog is null || !CanConfigure) return;
-        await RunLiveAsync(() => _catalog.SetGroupKindAsync(id, kind, _lifetime.Token));
-    }
     public async Task DeleteProxyGroupAsync(string id)
     {
         if (_catalog is null || !CanConfigure) return;
