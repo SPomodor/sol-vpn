@@ -28,6 +28,21 @@ public sealed class MihomoConnectionService : IConnectionService
     public bool HasProxyRecovery => _proxy.HasRecovery;
     public IReadOnlyList<string> RecentLogs => _engine.RecentLogs;
 
+    public async Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(CancellationToken cancellationToken)
+    {
+        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Snapshot.Phase != ConnectionPhase.Connected || Controller is null || _request is null) return [];
+            var names = _request.Profiles.ToDictionary(p => p.EngineName, p => p.Id);
+            foreach (var group in _request.Groups ?? []) names[group.EngineName] = group.Id;
+            names["PROXY"] = "PROXY";names["DIRECT"] = "DIRECT";names["REJECT"] = "REJECT";
+            var state = await _control.ReadProxyRuntimeAsync(Controller.Port, Controller.Secret, cancellationToken).ConfigureAwait(false);
+            return state.Where(p => names.ContainsKey(p.Id)).Select(p => p with { Id = names[p.Id], SelectedId = p.SelectedId is { } selected ? names.GetValueOrDefault(selected) : null }).ToArray();
+        }
+        finally { _operations.Release(); }
+    }
+
     public MihomoConnectionService(IMihomoEngine engine, IMihomoControl control, SystemProxyCoordinator proxy,
         Func<UserPreferences> preferences, Func<bool> isAdministrator, Func<ConnectionRequest, CancellationToken, Task>? prepareAssets = null,
         Func<IDisposable>? acquireNetworkSession = null, Func<bool>? tunAvailable = null)

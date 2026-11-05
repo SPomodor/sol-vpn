@@ -47,6 +47,7 @@ public sealed class ConnectionTests
     }
     private sealed class Control : IMihomoControl
     {
+        public Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(int port, string secret, CancellationToken token) => Task.FromResult<IReadOnlyList<ProxyRuntime>>([]);
         public bool RejectListeners;
         public bool RejectTun;
         public int ReloadFailures, SelectFailures;

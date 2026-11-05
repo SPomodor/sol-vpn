@@ -7,6 +7,25 @@ namespace Sol.Infrastructure.Mihomo;
 
 public sealed class MihomoControl : IMihomoControl, IDisposable
 {
+    public async Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(int port, string secret, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(port, secret, HttpMethod.Get, "/proxies", null, 5000, cancellationToken);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        if (!json.RootElement.TryGetProperty("proxies", out var proxies) || proxies.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("mihomo не вернул состояние серверов.");
+        var result = new List<ProxyRuntime>();
+        foreach (var proxy in proxies.EnumerateObject())
+        {
+            if (result.Count >= 12000) throw new InvalidOperationException("Слишком большой список серверов mihomo.");
+            var value = proxy.Value;int? delay = null;bool? alive = null;string? selected = null;
+            if (value.TryGetProperty("now", out var current) && current.ValueKind == JsonValueKind.String) selected = current.GetString();
+            if (value.TryGetProperty("alive", out var status) && status.ValueKind is JsonValueKind.True or JsonValueKind.False) alive = status.GetBoolean();
+            if (value.TryGetProperty("history", out var history) && history.ValueKind == JsonValueKind.Array && history.GetArrayLength() > 0 &&
+                history[history.GetArrayLength() - 1].TryGetProperty("delay", out var last) && last.TryGetInt32(out var milliseconds) && milliseconds > 0) delay = milliseconds;
+            result.Add(new(proxy.Name, selected, delay, alive));
+        }
+        return result;
+    }
     private readonly HttpClient _client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false,
         ConnectTimeout = TimeSpan.FromSeconds(3), MaxResponseHeadersLength = 16 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 20 * 1024 * 1024 };
     public async Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken)

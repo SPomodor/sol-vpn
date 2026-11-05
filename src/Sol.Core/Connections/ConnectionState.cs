@@ -6,6 +6,7 @@ namespace Sol.Core.Connections;
 public enum CaptureMode { SystemProxy, Tun, LocalOnly }
 public enum ConnectionPhase { Disconnected, Connecting, Connected, Disconnecting, Faulted }
 public sealed record ConnectionSnapshot(ConnectionPhase Phase, string? ActiveProfileId = null, string? ActiveName = null, string? Error = null);
+public sealed record ProxyRuntime(string Id, string? SelectedId, int? DelayMs, bool? Alive);
 public sealed record ControllerAccess(int Port, string Secret)
 {
     public override string ToString() => $"ControllerAccess {{ Port = {Port}, Secret = [redacted] }}";
@@ -26,9 +27,11 @@ public interface IConnectionService : IAsyncDisposable
     Task DisconnectAsync(CancellationToken cancellationToken = default);
     Task RestoreAsync(CancellationToken cancellationToken = default);
     IReadOnlyList<string> RecentLogs { get; }
+    Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(CancellationToken cancellationToken);
 }
 public interface IMihomoControl
 {
+    Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(int port, string secret, CancellationToken cancellationToken);
     Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken cancellationToken);
     Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken);
     Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken);

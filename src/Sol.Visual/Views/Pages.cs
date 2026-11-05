@@ -91,50 +91,25 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Servers()
     {
-        var tabs = Tabs(["Серверы", "Подписки", "Группы"], _serversTab, tab => { _serversTab = tab;RefreshPage(); });
-        if (_serversTab == "Группы") return GroupsView(tabs);
-        if (_serversTab == "Подписки")
+        var tabs = Tabs(["Серверы", "Подписки"], _serversTab == "Группы" ? "Серверы" : _serversTab, tab => { _serversTab = tab;RefreshPage(); });
+        return _serversTab == "Подписки" ? SubscriptionsView(tabs) : GroupsView(tabs);
+    }
+    private FrameworkElement SubscriptionsView(FrameworkElement tabs)
+    {
+        var list = List(Model.Subscriptions, o =>
         {
-            var list = List(Model.Subscriptions, o =>
-            {
-                var sub = (SubscriptionInfo)o;
-                return Row(Label(sub.Name, $"{sub.ExpiryDescription}\n{sub.Count} серверов · Обновлено {sub.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm}"), Actions(
-                    Command("Обновить", Model.RefreshSubscriptionCommand, sub),
-                    Button("Изменить", () => _ = SubscriptionDialogAsync(sub)),
-                    Button("Удалить", async () => { if (await ConfirmAsync("Удалить подписку?", "Её серверы будут удалены с этого устройства.")) Model.DeleteSubscriptionCommand.Execute(sub); })));
-            });
-            list.Name = "SubscriptionsList";list.SelectionMode = ListViewSelectionMode.Single;
-            list.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);
-            list.SelectionChanged += (_, e) => { if (e.AddedItems.FirstOrDefault() is SubscriptionInfo sub) Model.SelectedSubscriptionId = sub.Id; };
-            return Page("Серверы", "Сохранённые серверы и подписки", tabs,
-                Actions(Button("Добавить подписку", () => _ = SubscriptionDialogAsync(), true), Command("Обновить все", Model.RefreshCommand)),
-                list, Live(() => Model.Subscriptions.Count == 0 ? "Подписок пока нет. Добавьте HTTPS-ссылку подписки." : "Нажмите на подписку, чтобы выбрать её и отфильтровать список серверов. Активное подключение не меняется.", "Caption"));
-        }
-        var search = Input("Поиск серверов", () => Model.Search, value => Model.Search = value);
-        var servers = List(Model.ServersView, o =>
-        {
-            var server = (ServerProfile)o;
-            var favorite = Model.IsServerFavorite(server.Id);
-            var name = Text(server.Name);name.TextWrapping = TextWrapping.NoWrap;name.TextTrimming = TextTrimming.CharacterEllipsis;name.VerticalAlignment = VerticalAlignment.Center;
-            var ping = Text(Model.ServerPing(server.Id), "Caption");ping.MinWidth = 76;ping.TextAlignment = TextAlignment.Right;ping.VerticalAlignment = VerticalAlignment.Center;
-            WatchElement(ping, Model, () => ping.Text = Model.ServerPing(server.Id));
-            return SelectionRow(name, SelectionRow(ping, FavoriteStar(favorite, Model.FavoriteCommand, server)));
+            var sub = (SubscriptionInfo)o;
+            return Row(Label(sub.Name, $"{sub.ExpiryDescription}\n{sub.Count} серверов · Обновлено {sub.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm}"), Actions(
+                Command("Обновить", Model.RefreshSubscriptionCommand, sub),
+                Button("Изменить", () => _ = SubscriptionDialogAsync(sub)),
+                Button("Удалить", async () => { if (await ConfirmAsync("Удалить подписку?", "Её серверы будут удалены с этого устройства.")) Model.DeleteSubscriptionCommand.Execute(sub); })));
         });
-        servers.Name = "ServersList";servers.SelectionMode = ListViewSelectionMode.Single;servers.IsItemClickEnabled = true;
-        var syncingServer = false;
-        void SyncServerSelection() { syncingServer = true;servers.SelectedItem = Model.ServersView.Cast<ServerProfile>().FirstOrDefault(server => server.Id == Model.Selected?.Id);syncingServer = false; }
-        servers.SelectionChanged += (_, e) =>
-        {
-            if (syncingServer || e.AddedItems.FirstOrDefault() is not ServerProfile server) return;
-            if (Model.ChooseCommand.CanExecute(server)) Model.ChooseCommand.Execute(server);SyncServerSelection();
-        };
-        WatchSelection(servers, Model.ServersView, SyncServerSelection);
-        var pingAll = Button("Проверить пинг", async () => { if (!_preview) await Model.CheckServerPingsAsync(); });
-        Watch(() => { pingAll.Content = Model.IsPingingServers ? "Остановить проверку" : "Проверить пинг";pingAll.IsEnabled = !_preview && Model.Profiles.Count > 0; });
-        var empty = LiveCollection(Model.ServersView, () => Model.Profiles.Count == 0 ? "Добавьте первую подписку, чтобы увидеть серверы." : !Model.ServersView.Cast<object>().Any() ? "Ничего не найдено. Измените запрос или фильтр." : $"Показано: {Model.ServersView.Count} из {Model.Profiles.Count}", "Caption");
-        return Page("Серверы", "Нажмите на строку, чтобы выбрать сервер", tabs, search,
-            Actions(Check("Избранное", () => Model.FavoritesOnly, _ => Model.FavoriteFilterCommand.Execute(null)), pingAll, Button("Добавить подписку", () => _ = SubscriptionDialogAsync())),
-            servers, empty, Live(() => Model.ServerPingDescription, "Caption"));
+        list.Name = "SubscriptionsList";list.SelectionMode = ListViewSelectionMode.Single;
+        list.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);
+        list.SelectionChanged += (_, e) => { if (e.AddedItems.FirstOrDefault() is SubscriptionInfo sub) Model.SelectedSubscriptionId = sub.Id; };
+        return Page("Серверы", "Сохранённые серверы и подписки", tabs,
+            Actions(Button("Добавить подписку", () => _ = SubscriptionDialogAsync(), true), Command("Обновить все", Model.RefreshCommand)),
+            list, Live(() => Model.Subscriptions.Count == 0 ? "Подписок пока нет. Добавьте HTTPS-ссылку подписки." : "Нажмите на подписку, чтобы выбрать её и отфильтровать список серверов. Активное подключение не меняется.", "Caption"));
     }
     private string SubscriptionSummary(string subscriptionId)
     {

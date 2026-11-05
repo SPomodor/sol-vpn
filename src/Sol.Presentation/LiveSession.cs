@@ -177,7 +177,7 @@ public sealed partial class ShellViewModel
         SyncCatalog();ReconcileImportedRules(fail: true);SyncRules();
         Notice(id is null ? $"Импортировано серверов: {count}" : $"Подписка обновлена: {count} серверов");
     }
-    private async Task CheckLivePingsAsync()
+    private async Task CheckLivePingsAsync(IReadOnlyCollection<string>? ids = null)
     {
         if (_pingCancellation is not null) { _pingCancellation.Cancel();return; }
         if (_probe is null || _catalog is null) return;
@@ -192,7 +192,7 @@ public sealed partial class ShellViewModel
                 _pings[result.Id] = result.Milliseconds is { } value ? value + " мс" : result.Error ?? "—";
                 Changed(nameof(ServerPing));
             });
-            await _probe.ProbeAsync(_catalog.State.Profiles.ToArray(), PingMode, PingUrl, PingTimeoutMs, progress, cancellation.Token);
+            await _probe.ProbeAsync(_catalog.State.Profiles.Where(p => ids is null || ids.Contains(p.Id)).ToArray(), PingMode, PingUrl, PingTimeoutMs, progress, cancellation.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!_lifetime.IsCancellationRequested) ReportError(error); }
@@ -256,6 +256,9 @@ public sealed partial class ShellViewModel
     }
     private void SyncConnection(ConnectionSnapshot state)
     {
+        _proxyRuntimeRevision++;
+        // A previous core's health/selection is never presented as current after a transition.
+        if (state.Phase != ConnectionPhase.Connected) { _proxyRuntime.Clear();ProxyRuntimeStatus = ""; }
         Connected = state.Phase == ConnectionPhase.Connected;
         VpnTransition = state.Phase is ConnectionPhase.Connecting or ConnectionPhase.Disconnecting;
         VpnHasError = state.Phase == ConnectionPhase.Faulted;

@@ -28,6 +28,9 @@ public sealed class PresentationTests : IDisposable
     }
     private sealed class Connection : IConnectionService
     {
+        public IReadOnlyList<ProxyRuntime> Runtime = [];
+        public Func<Task<IReadOnlyList<ProxyRuntime>>>? RuntimeRead;
+        public Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(CancellationToken token) => RuntimeRead?.Invoke() ?? Task.FromResult(Runtime);
         public ConnectionSnapshot Snapshot { get; private set; } = new(ConnectionPhase.Disconnected);
         public event Action<ConnectionSnapshot>? Changed;
         public bool HasProxyConflict => false;
@@ -226,5 +229,34 @@ public sealed class PresentationTests : IDisposable
         model.SaveRulesYaml(yaml, yaml, model.RulesRevision);
         await model.UpdateSubscriptionAsync(source, PolicyImportTests.Configuration, source.Name);
         Assert.Equal(5, model.Rules.Count);Assert.Equal(4, model.ProxyGroups.Count);
+    }
+
+    [Fact]
+    public async Task GroupBrowserUsesActualAutomaticSelectionAndClearsItAfterDisconnect()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, connection, new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync(PolicyImportTests.Configuration, "Policy");
+        var automatic = model.ProxyGroups.First(g => g.Kind == ProxyGroupKind.UrlTest);
+        Assert.Null(model.CurrentGroupMember(automatic.Id));
+        Assert.Equal(automatic.Members.Order(), model.GroupProfileIds(automatic.Id).Order());
+        connection.Runtime = [new(automatic.Id, automatic.Members.Last(), 127, true)];
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        await model.RefreshProxyRuntimeAsync(default);
+        Assert.Equal(automatic.Members.Last(), model.CurrentGroupMember(automatic.Id));
+        Assert.Contains(model.TargetName(automatic.Members.Last()), model.GroupCurrentLabel(automatic.Id));
+        Assert.Equal("127 мс", model.GroupMemberPing(automatic.Id));
+        Assert.Equal("socks5", model.ServerProtocol(model.Profiles[0].Id));
+        await connection.DisconnectAsync();
+        Assert.Null(model.CurrentGroupMember(automatic.Id));Assert.Equal("—", model.GroupMemberPing(automatic.Id));
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        var late = new TaskCompletionSource<IReadOnlyList<ProxyRuntime>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.RuntimeRead = () => late.Task;
+        var pending = model.RefreshProxyRuntimeAsync(default);
+        await connection.DisconnectAsync();model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        late.SetResult(connection.Runtime);await pending;
+        Assert.Null(model.CurrentGroupMember(automatic.Id)); // A response from the previous session cannot select the new session's automatic node.
     }
 }

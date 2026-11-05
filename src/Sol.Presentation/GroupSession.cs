@@ -1,4 +1,5 @@
 using Sol.Core.Profiles;
+using Sol.Core.Connections;
 using Sol.Presentation.Collections;
 
 namespace Sol.Presentation;
@@ -9,8 +10,69 @@ public sealed partial class ShellViewModel
 {
     public BulkObservableCollection<ProxyGroup> ProxyGroups { get; } = [];
     public string? SelectedGroupId => _catalog?.State.SelectedGroupId;
-    public string TargetName(string id) => _catalog?.State.Groups.FirstOrDefault(g => g.Id == id)?.Name ??
-        _catalog?.State.Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
+    private readonly Dictionary<string, ProxyRuntime> _proxyRuntime = [];
+    private bool _readingProxyRuntime;
+    private int _proxyRuntimeRevision;
+    public string ProxyRuntimeStatus { get; private set; } = "";
+    public string ServerProtocol(string id)
+    {
+        var profile = _catalog?.State.Profiles.FirstOrDefault(p => p.Id == id);
+        if (profile is null) return _demo ? "VLESS" : "";
+        return profile.Parameters.TryGetProperty("type", out var type) ? type.GetString() ?? "" : "";
+    }
+    public string? CurrentGroupMember(string? id)
+    {
+        if (id is null) return SelectedGroupId ?? Selected?.Id;
+        var group = ProxyGroups.FirstOrDefault(g => g.Id == id);
+        if (group is null) return null;
+        if (group.Kind == ProxyGroupKind.Select) return group.SelectedMemberId ?? group.Members.FirstOrDefault();
+        return Connected && _proxyRuntime.TryGetValue(id, out var state) ? state.SelectedId : null;
+    }
+    public string GroupCurrentLabel(string? id)
+    {
+        if (id is not null && ProxyGroups.FirstOrDefault(g => g.Id == id)?.Kind == ProxyGroupKind.LoadBalance) return "Распределение подключений";
+        var selected = CurrentGroupMember(id);
+        if (selected is null) return Connected ? "Ожидание состояния ядра" : "Автовыбор после подключения";
+        var label = TargetName(selected);var visited = new HashSet<string>();
+        while (visited.Add(selected) && ProxyGroups.Any(g => g.Id == selected) && CurrentGroupMember(selected) is { } child)
+        { label += " → " + TargetName(child);selected = child; }
+        return label;
+    }
+    public string GroupMemberPing(string id) => _pings.TryGetValue(id, out var value) ? value :
+        Connected && _proxyRuntime.TryGetValue(id, out var state) && state.DelayMs is { } delay ? delay + " мс" : "—";
+    public async Task RefreshProxyRuntimeAsync(CancellationToken token)
+    {
+        if (_readingProxyRuntime || !Connected || _connection is null) return;
+        _readingProxyRuntime = true;
+        var revision = _proxyRuntimeRevision;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        try
+        {
+            var state = await _connection.ReadProxyRuntimeAsync(request.Token);
+            if (request.IsCancellationRequested || !Connected || revision != _proxyRuntimeRevision) return;
+            _proxyRuntime.Clear();foreach (var proxy in state) _proxyRuntime[proxy.Id] = proxy;
+            ProxyRuntimeStatus = "";Changed(nameof(CurrentGroupMember));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || _lifetime.IsCancellationRequested) { }
+        catch (Exception) when (revision == _proxyRuntimeRevision && Connected)
+        { _proxyRuntime.Clear();ProxyRuntimeStatus = "Состояние групп временно недоступно";Changed(nameof(ProxyRuntimeStatus)); }
+        catch (Exception) { /* A completed request for an older connection has no authority over the current page. */ }
+        finally { _readingProxyRuntime = false; }
+    }
+    public string[] GroupProfileIds(string? id)
+    {
+        if (id is null) return Profiles.Select(p => p.Id).ToArray();
+        var groups = ProxyGroups.ToDictionary(g => g.Id);var profiles = Profiles.Select(p => p.Id).ToHashSet();
+        var result = new HashSet<string>();var visited = new HashSet<string>();
+        void Visit(string member)
+        {
+            if (!visited.Add(member)) return;
+            if (profiles.Contains(member)) result.Add(member);
+            else if (groups.TryGetValue(member, out var group)) foreach (var child in group.Members) Visit(child);
+        }
+        Visit(id);return result.ToArray();
+    }
+    public string TargetName(string id) => ProxyGroups.FirstOrDefault(g => g.Id == id)?.Name ?? Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
     public GroupTargetChoice[] GroupMembers(string? excluding = null) =>
         Profiles.Select(p => new GroupTargetChoice(p.Id, p.Name))
             .Concat(ProxyGroups.Where(g => g.Id != excluding).Select(g => new GroupTargetChoice(g.Id, "Группа: " + g.Name)))

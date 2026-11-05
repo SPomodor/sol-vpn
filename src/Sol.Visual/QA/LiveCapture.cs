@@ -64,6 +64,7 @@ public sealed partial class MainWindow
             if (Model.SelectedGroupId != importedGroup.Id || !Model.SelectedName.Contains(importedGroup.Name)) throw new InvalidOperationException("Group selection was not persisted/projected.");
             await Model.SaveProxyGroupAsync(new("qa-auto", "Автовыбор · QA", Sol.Core.Profiles.ProxyGroupKind.UrlTest, Model.Profiles.Select(p => p.Id).ToArray()));
             await VerifyGroupDialogAsync(directory);
+            await VerifyGroupBrowserAsync(importedGroup.Id);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -74,6 +75,12 @@ public sealed partial class MainWindow
                 }
                 Model.Page = "servers";_serversTab = "Группы";RefreshPage();
                 await CaptureAsync(Path.Combine(directory, $"{theme}-groups.png"), _root);
+                foreach (var width in new[] { 640, 480 })
+                {
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32(width, 840));await Task.Delay(100);
+                    await CaptureAsync(Path.Combine(directory, $"{theme}-{width}-groups.png"), _root);
+                }
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 840));await Task.Delay(100);
                 _serversTab = "Серверы";
                 var ruleDialog = RuleDialogAsync(Model.GetEditableRule(Model.Rules.First(r => r.Direction.StartsWith("Группа:")).Id));
                 await Task.Delay(200);
@@ -83,7 +90,7 @@ public sealed partial class MainWindow
             }
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, group/member selection, group creation through the actual dialog Save button and rule group-target dialog verified. Eight pages and groups in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button and rule group-target dialog verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -120,5 +127,35 @@ public sealed partial class MainWindow
         await pending.WaitAsync(TimeSpan.FromSeconds(10));
         if (Model.ProxyGroups.Count != count + 1 || !Model.ProxyGroups.Any(g => g.Name == name.Text && g.Members.Length == Model.Profiles.Count))
             throw new InvalidOperationException("Group dialog did not persist its selected members.");
+    }
+
+    private async Task VerifyGroupBrowserAsync(string groupId)
+    {
+        Model.Page = "servers";_serversTab = "Серверы";RefreshPage();await Task.Delay(150);
+        var group = Model.ProxyGroups.First(g => g.Id == groupId);
+        var expander = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Expander>(_pageHost, e => e.Name == "Group_" + groupId)
+            ?? throw new InvalidOperationException("Group browser is not on the default server tab.");
+        expander.IsExpanded = true;await Task.Delay(50);
+        var member = group.Members.First();
+        var button = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(expander, b => b.Tag?.ToString() == groupId + ":" + member)
+            ?? throw new InvalidOperationException("Direct member selection tile missing.");
+        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+        for (var i = 0; i < 100 && (Model.IsBusy || Model.CurrentGroupMember(groupId) != member); i++) await Task.Delay(20);
+        var surface = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Border>(expander, b => b.Tag?.ToString() == groupId + ":" + member);
+        if (Model.CurrentGroupMember(groupId) != member || surface?.Style != Shared.UiElements.Style("ProxySelectedMemberSurface"))
+            throw new InvalidOperationException("Member tile did not persist and highlight its selection.");
+        expander.IsExpanded = false;Model.Page = "home";RefreshPage();Model.Page = "servers";RefreshPage();await Task.Delay(100);
+        expander = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Expander>(_pageHost, e => e.Name == "Group_" + groupId)!;
+        if (expander.IsExpanded) throw new InvalidOperationException("Collapsed group state was lost on navigation.");
+        var search = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBox>(_pageHost, box => box.PlaceholderText == "Поиск серверов и групп")!;
+        search.Text = "no-match-group-browser-qa";await Task.Delay(50);
+        if (Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text.StartsWith("Ничего не найдено.") && text.Visibility == Visibility.Visible) is null)
+            throw new InvalidOperationException("Group search empty feedback missing.");
+        search.Text = "Group second";await Task.Delay(50);
+        if (!expander.IsExpanded || Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(expander, b => b.Tag?.ToString() == groupId + ":" + group.Members.Last()) is null)
+            throw new InvalidOperationException("Search did not reveal matching group members.");
+        search.Text = "";await Task.Delay(50);
+        _visibleProxyGroups["$root"].IsExpanded = false;
     }
 }

@@ -38,6 +38,10 @@ public sealed partial class EngineLifecycleTests
         request = request with { Groups = [group with { SelectedMemberId = "two" }] };
         await connection.SwitchAsync(request, default);
         Assert.Equal("SOL-two", await Selected());Assert.Equal(pid, engine.Snapshot.ProcessId);
+        var runtime = await connection.ReadProxyRuntimeAsync(default);
+        Assert.Equal("two", Assert.Single(runtime, p => p.Id == group.Id).SelectedId);
+        Assert.Equal(group.Id, Assert.Single(runtime, p => p.Id == "PROXY").SelectedId);
+        Assert.DoesNotContain(runtime, p => p.Id.StartsWith("SOL-", StringComparison.Ordinal));
         request = request with { Rules = [new("policy", RouteKind.FullDomain, "policy.example", RouteAction.Group, TargetId: group.Id)] };
         await connection.SwitchAsync(request, default);
         Assert.Equal(pid, engine.Snapshot.ProcessId);Assert.Equal(controller, connection.Controller);Assert.Equal("SOL-two", await Selected());
