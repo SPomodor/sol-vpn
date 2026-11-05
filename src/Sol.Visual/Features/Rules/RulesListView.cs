@@ -1,14 +1,12 @@
 using Sol.Presentation.Rules;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static Sol.Visual.Shared.UiElements;
-using Windows.Foundation;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace Sol.Visual.Features.Rules;
 
-public sealed class RulesListView : ContentControl, IDisposable
+public sealed partial class RulesListView : ContentControl, IDisposable
 {
     private readonly HashSet<Action> _subscriptions = [];
     private bool _disposed;
@@ -26,54 +24,11 @@ public sealed class RulesListView : ContentControl, IDisposable
         _editRule = editRule;
         _confirm = confirm;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        _list = List(model.Rows, item => RuleItem((RuleRow)item));
+        _list = List(_displayRows, item => RuleItem((RuleRow)item));
         _list.Name = "RulesList";
         Content = _list;
+        InitializeReordering();
         Unloaded += (_, _) => CancelRuleDrag();
-    }
-
-    private readonly Dictionary<Grid, (string Id, Border Indicator, bool Movable)> _ruleDropTargets = [];
-    private string? _draggedRuleId;
-    private Grid? _ruleDragSource;
-    private Point _rulePointerOrigin, _lastRulePointer;
-    private bool _ruleDragging;
-    private DispatcherQueueTimer? _ruleDragTimer;
-    private void CancelRuleDrag()
-    {
-        if (_ruleDragSource != null) _ruleDragSource.Opacity = 1;
-        _ruleDragTimer?.Stop();_ruleDragSource = null;_draggedRuleId = null;_ruleDragging = false;
-        foreach (var entry in _ruleDropTargets.Values) entry.Indicator.Visibility = Visibility.Collapsed;
-    }
-    private (string Id, bool After)? RuleDropAt(Point point)
-    {
-        if (!Model.CanEditRules || _draggedRuleId == null) return null;
-        var list = _list;
-        var listPosition = list.TransformToVisual(this).TransformPoint(new Point());
-        if (point.X < listPosition.X || point.X > listPosition.X + list.ActualWidth || point.Y < listPosition.Y || point.Y > listPosition.Y + list.ActualHeight) return null;
-        foreach (var (surface, entry) in _ruleDropTargets)
-        {
-            if (!entry.Movable || entry.Id == _draggedRuleId || !surface.IsLoaded) continue;
-            var position = surface.TransformToVisual(this).TransformPoint(new Point());
-            if (point.X >= position.X - 12 && point.X <= position.X + surface.ActualWidth + 12 && point.Y >= position.Y - 8 && point.Y <= position.Y + surface.ActualHeight + 8)
-                return (entry.Id, point.Y > position.Y + surface.ActualHeight / 2);
-        }
-        return null;
-    }
-    private void UpdateRuleDrag()
-    {
-        if (!_ruleDragging) return;
-        var target = RuleDropAt(_lastRulePointer);
-        foreach (var entry in _ruleDropTargets.Values)
-        {
-            var over = target?.Id == entry.Id;entry.Indicator.Visibility = over ? Visibility.Visible : Visibility.Collapsed;
-            if (over) entry.Indicator.VerticalAlignment = target!.Value.After ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        }
-        var list = _list;
-        var origin = list.TransformToVisual(this).TransformPoint(new Point());var y = _lastRulePointer.Y - origin.Y;
-        if (y < 0 || y > list.ActualHeight || _lastRulePointer.X < origin.X || _lastRulePointer.X > origin.X + list.ActualWidth) return;
-        var scroll = FindVisual<ScrollViewer>(list, _ => true);if (scroll == null) return;
-        if (y < 28) scroll.ChangeView(null, scroll.VerticalOffset - 16, null, true);
-        else if (y > list.ActualHeight - 28) scroll.ChangeView(null, scroll.VerticalOffset + 16, null, true);
     }
     private UIElement RuleItem(RuleRow rule)
     {
@@ -106,39 +61,19 @@ public sealed class RulesListView : ContentControl, IDisposable
         var grip = new ContentControl { Content = gripText, Width = 24, MinHeight = 36, IsTabStop = true, UseSystemFocusVisuals = true, VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(grip, "Переместить правило " + rule.Name);
         ToolTipService.SetToolTip(grip, rule.CanReorder ? "Перетащите выше или ниже. При фокусе можно использовать клавиши ↑ и ↓." : "Порядок правил подписки задаётся подпиской.");
-        grip.KeyDown += (_, e) => { var command = e.Key == VirtualKey.Up ? rule.MoveUp : e.Key == VirtualKey.Down ? rule.MoveDown : null;if (command?.CanExecute(null) == true) { DispatcherQueue.TryEnqueue(() => command.Execute(null));e.Handled = true; } };
+        grip.KeyDown += (_, e) => { if (_draggedRuleId is not null) return;var command = e.Key == VirtualKey.Up ? rule.MoveUp : e.Key == VirtualKey.Down ? rule.MoveDown : null;if (command?.CanExecute(null) == true) { DispatcherQueue.TryEnqueue(() => command.Execute(null));e.Handled = true; } };
         var shell = new Grid { ColumnSpacing = 8 };
         shell.ColumnDefinitions.Add(new() { Width = GridLength.Auto });shell.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });shell.Children.Add(grip);
         var content = Row(label, Actions(enabled, edit, more));shell.Children.Add(content);Grid.SetColumn(content, 1);
-        var indicator = new Border { Style = Style("DropIndicator"), Visibility = Visibility.Collapsed, IsHitTestVisible = false };shell.Children.Add(indicator);Grid.SetColumnSpan(indicator, 2);
-        shell.Loaded += (_, _) => _ruleDropTargets[shell] = (rule.Id, indicator, rule.CanReorder);
-        shell.Unloaded += (_, _) => { _ruleDropTargets.Remove(shell);if (_ruleDragSource == shell) CancelRuleDrag(); };
+        shell.Loaded += (_, _) => { _ruleDropTargets[shell] = (rule.Id, rule.CanReorder);shell.Opacity = _ruleDragging && _draggedRuleId == rule.Id ? .65 : 1; };
+        shell.Unloaded += (_, _) => _ruleDropTargets.Remove(shell);
         grip.PointerPressed += (_, e) =>
         {
-            if (!rule.CanReorder || !Model.CanEditRules || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
-            CancelRuleDrag();grip.Focus(FocusState.Pointer);_draggedRuleId = rule.Id;_ruleDragSource = shell;_rulePointerOrigin = _lastRulePointer = e.GetCurrentPoint(this).Position;
-            if (!grip.CapturePointer(e.Pointer)) CancelRuleDrag();e.Handled = true;
+            if (_preview || !rule.CanReorder || !Model.CanEditRules || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            grip.Focus(FocusState.Pointer);BeginRuleDrag(rule.Id, e.GetCurrentPoint(this).Position);
+            // The list survives container moves/recycling, so it owns capture for the entire gesture.
+            if (!_list.CapturePointer(e.Pointer)) CancelRuleDrag();e.Handled = true;
         };
-        grip.PointerMoved += (_, e) =>
-        {
-            if (_ruleDragSource != shell) return;
-            _lastRulePointer = e.GetCurrentPoint(this).Position;
-            if (!_ruleDragging && Math.Abs(_lastRulePointer.Y - _rulePointerOrigin.Y) + Math.Abs(_lastRulePointer.X - _rulePointerOrigin.X) > 5)
-            {
-                _ruleDragging = true;shell.Opacity = .6;
-                if (_ruleDragTimer == null) { _ruleDragTimer = DispatcherQueue.CreateTimer();_ruleDragTimer.Interval = TimeSpan.FromMilliseconds(50);_ruleDragTimer.Tick += (_, _) => UpdateRuleDrag(); }
-                _ruleDragTimer.Start();
-            }
-            UpdateRuleDrag();e.Handled = true;
-        };
-        grip.PointerReleased += (_, e) =>
-        {
-            if (_ruleDragSource != shell) return;
-            var source = _draggedRuleId;var target = _ruleDragging ? RuleDropAt(e.GetCurrentPoint(this).Position) : null;
-            CancelRuleDrag();grip.ReleasePointerCapture(e.Pointer);e.Handled = true;
-            if (source != null && target is { } drop) DispatcherQueue.TryEnqueue(() => Model.MoveRuleRelative(source, drop.Id, drop.After));
-        };
-        grip.PointerCaptureLost += (_, _) => { if (_ruleDragSource == shell) CancelRuleDrag(); };
         Observe(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
         Observe(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; });
         return shell;
@@ -153,6 +88,7 @@ public sealed class RulesListView : ContentControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;CancelRuleDrag();
+        if (Model.Rows is System.Collections.Specialized.INotifyCollectionChanged changes) changes.CollectionChanged -= ModelRowsChanged;
         foreach (var stop in _subscriptions) stop();
         _subscriptions.Clear();
     }

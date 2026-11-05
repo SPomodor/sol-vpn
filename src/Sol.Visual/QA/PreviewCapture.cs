@@ -24,7 +24,17 @@ public sealed partial class MainWindow
             var yaml=Model.ExportRulesYaml();var disabled=Model.Rules.Count(row=>!row.Enabled);var count=Model.Rules.Count;
             Model.SaveRulesYaml(yaml,yaml);
             if(Model.Rules.Count!=count||Model.Rules.Count(row=>!row.Enabled)!=disabled)throw new InvalidOperationException("Demo YAML roundtrip changed rows or disabled state.");
-            await VerifyRulesListAsync();
+            await VerifyRulesListAsync(directory);
+            if (Environment.GetCommandLineArgs().Contains("--check-rules-only"))
+            {
+                foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+                foreach (var width in new[] { 1160, 640, 480 })
+                {
+                    _root.RequestedTheme = theme;AppWindow.Resize(new SizeInt32(width, 900));await Task.Delay(100);
+                    var target = Path.Combine(directory, $"{theme}-{width}");Directory.CreateDirectory(target);await VerifyRulesListAsync(target);
+                }
+                File.WriteAllText(Path.Combine(directory, "result.txt"), "PASS: rule toggle, busy state, live drag preview before persistence, release commit, cancel/outside rollback, filter/transition cancellation, collection refresh and unload verified in Light/Dark at 1160/640/480. Demo data only.");return;
+            }
             var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (!PostCloseMessage(handle, 0x0010, 0, 0)) throw new InvalidOperationException("Could not request window close.");
             await Task.Delay(150);

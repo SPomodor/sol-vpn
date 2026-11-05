@@ -6,7 +6,7 @@ namespace Sol.Visual;
 
 public sealed partial class MainWindow
 {
-    private async Task VerifyRulesListAsync()
+    private async Task VerifyRulesListAsync(string? directory = null)
     {
         Model.Page = "rules";
         RefreshPage();
@@ -42,6 +42,44 @@ public sealed partial class MainWindow
         Model.MoveRuleRelative(first.Id, second.Id, false);
         await Task.Delay(100);
         _root.UpdateLayout();
+
+        var component = FindVisual<Features.Rules.RulesListView>(_pageHost, _ => true)!;
+        Windows.Foundation.Point Position(int index, double fraction = .5)
+        {
+            var row = (ListViewItem)list.ContainerFromIndex(index);
+            return row.TransformToVisual(component).TransformPoint(new(row.ActualWidth / 2, row.ActualHeight * fraction));
+        }
+        var original = Model.Rules.Select(r => r.Id).ToArray();
+        component.BeginRuleDrag(first.Id, Position(0));component.PreviewRuleDrag(Position(1, .8));await Task.Delay(100);
+        if (((RuleRow)list.Items[0]).Id != second.Id || ((RuleRow)list.Items[1]).Id != first.Id || !Model.Rules.Select(r => r.Id).SequenceEqual(original))
+            throw new InvalidOperationException("Drag did not reorder the visible rows before release, or persisted its preview prematurely.");
+        if (directory is not null) await CaptureAsync(Path.Combine(directory, "rule-drag-preview.png"), _root);
+        component.CompleteRuleDrag(Position(1));await Task.Delay(100);
+        if (Model.Rules[0].Id != second.Id || Model.Rules[1].Id != first.Id)
+            throw new InvalidOperationException("Drag release did not persist the preview order.");
+        var committed = Model.Rules.Select(r => r.Id).ToArray();
+        component.BeginRuleDrag(first.Id, Position(1));component.PreviewRuleDrag(Position(2, .8));await Task.Delay(100);
+        component.CancelRuleDrag();
+        if (!list.Items.Cast<RuleRow>().Select(r => r.Id).SequenceEqual(committed) || !Model.Rules.Select(r => r.Id).SequenceEqual(committed))
+            throw new InvalidOperationException("Cancelled drag failed to restore the saved order.");
+        await Task.Delay(100);_root.UpdateLayout();
+        component.BeginRuleDrag(first.Id, Position(1));component.PreviewRuleDrag(Position(2, .8));await Task.Delay(100);
+        component.CompleteRuleDrag(new(-20, -20));
+        if (!list.Items.Cast<RuleRow>().Select(r => r.Id).SequenceEqual(committed))
+            throw new InvalidOperationException("Releasing outside the list incorrectly committed its preview.");
+        await Task.Delay(100);_root.UpdateLayout();
+        Model.MoveRuleRelative(first.Id, second.Id, false);await Task.Delay(100);_root.UpdateLayout();
+        component.BeginRuleDrag(first.Id, Position(0));component.PreviewRuleDrag(Position(1, .8));await Task.Delay(100);
+        Model.VpnTransition = true;component.PreviewRuleDrag(Position(1));Model.VpnTransition = false;
+        if (!list.Items.Cast<RuleRow>().Select(r => r.Id).SequenceEqual(original))
+            throw new InvalidOperationException("A connection transition did not cancel the drag preview.");
+        await Task.Delay(100);_root.UpdateLayout();
+        component.BeginRuleDrag(first.Id, Position(0));component.PreviewRuleDrag(Position(1, .8));await Task.Delay(100);
+        Model.RuleSearch = "telegram";await Task.Delay(100);
+        if (list.Items.Count != 1 || ((RuleRow)list.Items[0]).Name != "telegram.org" || !Model.Rules.Select(r => r.Id).SequenceEqual(original))
+            throw new InvalidOperationException("Filtering during drag overwrote the saved order or retained stale preview rows.");
+        Model.RuleSearch = "";await Task.Delay(100);_root.UpdateLayout();
+        if (directory is not null) await CaptureAsync(Path.Combine(directory, "rule-drag-restored.png"), _root);
 
         toggle = FirstToggle();
         first.Enabled = !enabled;
