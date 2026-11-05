@@ -50,7 +50,8 @@ public sealed partial class ProfileCatalog
                 if (replacement.Length == 1) selected = replacement[0].Id;
             }
             if (selected is null || !members.Contains(selected)) selected = group.SelectedMember is { } preferred ? Resolve(preferred) : members.FirstOrDefault();
-            return new ProxyGroup(id, group.Name, group.Kind, members, subscription, selected, group.Url, group.IntervalSeconds, group.ToleranceMs, group.Strategy);
+            return new ProxyGroup(id, group.Name, old?.SourceKind is not null ? old.Kind : group.Kind, members, subscription, selected,
+                group.Url, group.IntervalSeconds, group.ToleranceMs, group.Strategy, old?.SourceKind is not null ? group.Kind : null);
         }).ToArray();
         var ruleProviders = (document.RuleProviders ?? []).Select(p =>
         {
@@ -95,6 +96,13 @@ public sealed partial class ProfileCatalog
         var group = state.Groups.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("Группа больше не существует.");
         if (group.Kind != ProxyGroupKind.Select || !group.Members.Contains(member)) throw new InvalidOperationException("Выбор недоступен для этой группы.");
         return state with { Groups = state.Groups.Select(g => g.Id == id ? g with { SelectedMemberId = member } : g).ToArray() };
+    }, token);
+    public Task SetGroupKindAsync(string id, ProxyGroupKind? kind, CancellationToken token = default) => UpdateAsync(state =>
+    {
+        var group = state.Groups.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("Группа больше не существует.");
+        var replacement = kind is { } chosen ? group with { Kind = chosen, SourceKind = group.SubscriptionId is null ? null : group.SourceKind ?? group.Kind }
+            : group with { Kind = group.SourceKind ?? group.Kind, SourceKind = null };
+        return state with { Groups = state.Groups.Select(g => g.Id == id ? replacement : g).ToArray() };
     }, token);
     public Task SaveGroupAsync(ProxyGroup group, CancellationToken token = default) => UpdateAsync(state =>
     {

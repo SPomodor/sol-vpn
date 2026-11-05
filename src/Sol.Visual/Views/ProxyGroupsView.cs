@@ -12,6 +12,7 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, bool> _expandedProxyGroups = [];
     private readonly Dictionary<string, string> _proxyGroupSearches = [];
     private readonly Dictionary<string, Expander> _visibleProxyGroups = [];
+    private Expander? _ownProxyGroupsSection;
 
     private FrameworkElement GroupsView(FrameworkElement tabs)
     {
@@ -31,13 +32,29 @@ public sealed partial class MainWindow
         void Rebuild()
         {
             // Selections and latency update existing controls; only membership changes replace cards.
-            var next = string.Join('\n', Model.Profiles.Select(p => p.Id + ":" + p.Name).Concat(Model.ProxyGroups.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + string.Join('|', g.Members))));
+            var next = string.Join('\n', Model.Profiles.Select(p => p.Id + ":" + p.Name).Concat(Model.ProxyGroups.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + g.SourceKind + ":" + string.Join('|', g.Members))));
             if (next == structure) return;
-            structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();
+            structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();_ownProxyGroupsSection = null;
             if (Model.Profiles.Count == 0 && Model.ProxyGroups.Count == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
-            cards.Children.Add(ProxyGroupCard(null, Model.ProxyGroups.Count == 0));
-            foreach (var group in Model.ProxyGroups)
+            var imported = Model.ProxyGroups.Where(g => g.SubscriptionId is not null).ToArray();
+            if (imported.Length == 0) cards.Children.Add(ProxyGroupCard(null, true));
+            foreach (var group in imported)
                 cards.Children.Add(ProxyGroupCard(group.Id, group.Id == Model.SelectedGroupId || group == Model.ProxyGroups.First()));
+            if (imported.Length > 0)
+            {
+                var assigned = imported.SelectMany(g => Model.GroupProfileIds(g.Id)).ToHashSet();
+                var remaining = Model.Profiles.Where(p => !assigned.Contains(p.Id)).Select(p => p.Id).ToArray();
+                if (remaining.Length > 0) cards.Children.Add(ProxyGroupCard(null, false, remaining, "Другие серверы"));
+            }
+            var own = Model.ProxyGroups.Where(g => g.SubscriptionId is null).ToArray();
+            if (own.Length > 0)
+            {
+                var ownCards = new StackPanel { Spacing = 10 };
+                foreach (var group in own) ownCards.Children.Add(ProxyGroupCard(group.Id, false));
+                _ownProxyGroupsSection = new Expander { Header = $"Свои группы · {own.Length}", Content = ownCards,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                cards.Children.Add(_ownProxyGroupsSection);
+            }
         }
         Watch(Rebuild);
         var noResults = Live(() => (Model.Search.Length > 0 || Model.FavoritesOnly) &&
@@ -57,7 +74,7 @@ public sealed partial class MainWindow
         return page;
     }
 
-    private Expander ProxyGroupCard(string? id, bool expanded)
+    private Expander ProxyGroupCard(string? id, bool expanded, string[]? standaloneMembers = null, string? standaloneTitle = null)
     {
         var key = id ?? "$root";
         ProxyGroup? Group() => Model.ProxyGroups.FirstOrDefault(g => g.Id == id);
@@ -87,7 +104,7 @@ public sealed partial class MainWindow
         var empty = Text("Ничего не найдено", "Caption");
         var more = Button("Показать ещё", () => { });
         var shown = 60;string? rendered = null;string? filters = null;
-        var members = Group()?.Members ?? Model.ProxyGroups.Select(g => g.Id).Concat(Model.Profiles.Select(p => p.Id)).ToArray();
+        var members = standaloneMembers ?? Group()?.Members ?? Model.Profiles.Select(p => p.Id).ToArray();
         var expander = new Expander { Name = id is null ? "RootProxyGroup" : "Group_" + id,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsExpanded = _expandedProxyGroups.GetValueOrDefault(key, expanded), CornerRadius = new(12), Content = body };
@@ -131,6 +148,20 @@ public sealed partial class MainWindow
         if (id is not null)
         {
             var menu = new MenuFlyout();
+            var modes = new MenuFlyoutSubItem { Text = "Режим группы" };
+            foreach (var kind in Enum.GetValues<ProxyGroupKind>())
+            {
+                var mode = new MenuFlyoutItem { Text = GroupKindName(kind) };
+                mode.Click += async (_, _) => { try { await Model.SetProxyGroupKindAsync(id, kind); } catch (Exception error) { Model.ReportOperationError(error); } };
+                modes.Items.Add(mode);
+            }
+            if (Group()?.SourceKind is not null)
+            {
+                var reset = new MenuFlyoutItem { Text = "Использовать режим подписки" };
+                reset.Click += async (_, _) => { try { await Model.SetProxyGroupKindAsync(id, null); } catch (Exception error) { Model.ReportOperationError(error); } };
+                modes.Items.Add(reset);
+            }
+            menu.Items.Add(modes);
             var edit = new MenuFlyoutItem { Text = Group()?.SubscriptionId is null ? "Изменить группу" : "Создать копию группы" };
             edit.Click += (_, _) => _ = ProxyGroupDialogAsync(Group());menu.Items.Add(edit);
             if (Group()?.SubscriptionId is null)
@@ -158,10 +189,10 @@ public sealed partial class MainWindow
         WatchElement(expander, Model, () =>
         {
             var group = Group();
-            title.Text = group?.Name ?? (Model.ProxyGroups.Any(g => g.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase)) ? "VPN" : "PROXY");
+            title.Text = group?.Name ?? standaloneTitle ?? "PROXY";
             badge.Text = group?.Kind switch { ProxyGroupKind.UrlTest => "URL TEST", ProxyGroupKind.Fallback => "FALLBACK", ProxyGroupKind.LoadBalance => "LOAD BALANCE", _ => "SELECTOR" };
             glyph.Glyph = group?.Kind == ProxyGroupKind.Select || group is null ? "\uE8AB" : "\uE945";
-            current.Text = Model.GroupCurrentLabel(id);
+            current.Text = standaloneMembers is not null && !standaloneMembers.Contains(Model.CurrentGroupMember(null) ?? "") ? $"Серверов: {standaloneMembers.Length}" : Model.GroupCurrentLabel(id);
             ToolTipService.SetToolTip(text, title.Text + "\n" + current.Text + (group?.SubscriptionId is { } source ? "\n" + Model.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name : ""));
             if (use is not null) { use.IsEnabled = !_preview && Model.CanConfigure;((FontIcon)use.Content).Glyph = Model.SelectedGroupId == id ? "\uE73E" : "\uE81D"; }
             ping.IsEnabled = !_preview && (!Model.IsPingingServers || id is null);
@@ -189,7 +220,12 @@ public sealed partial class MainWindow
                 if (!selectable) { RevealProxyGroup(memberId);return; }
                 try
                 {
-                    if (groupId is not null) await Model.ChooseGroupMemberAsync(groupId, memberId);
+                    if (groupId is not null)
+                    {
+                        await Model.ChooseGroupMemberAsync(groupId, memberId);
+                        if (Model.ProxyGroups.FirstOrDefault(g => g.Id == groupId)?.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase) == true && Model.SelectedGroupId != groupId)
+                            await Model.ChooseProxyGroupAsync(groupId);
+                    }
                     else if (ChildGroup() is not null) await Model.ChooseProxyGroupAsync(memberId);
                     else if (Model.Profiles.FirstOrDefault(p => p.Id == memberId) is { } profile)
                     { Model.ChooseCommand.Execute(profile);await Model.ChooseCommand.Execution; }
@@ -241,6 +277,7 @@ public sealed partial class MainWindow
     private void RevealProxyGroup(string id)
     {
         if (!_visibleProxyGroups.TryGetValue(id, out var group)) return;
+        if (Model.ProxyGroups.FirstOrDefault(g => g.Id == id)?.SubscriptionId is null && _ownProxyGroupsSection is not null) _ownProxyGroupsSection.IsExpanded = true;
         group.IsExpanded = true;group.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
     }
     private static string GroupTypeLabel(ProxyGroupKind kind) => kind switch

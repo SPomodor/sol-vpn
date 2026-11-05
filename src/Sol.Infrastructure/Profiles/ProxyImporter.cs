@@ -60,12 +60,37 @@ public sealed partial class ProxyImporter : IProxyImporter
         if (name.Length == 0) name = "Сервер";
         var type = input["type"]?.ToString().ToLowerInvariant();
         if (type is null || !Types.Contains(type)) throw new InvalidOperationException("Конфигурация содержит неподдерживаемый протокол.");
-        if (string.IsNullOrWhiteSpace(input["server"]?.ToString()) || !int.TryParse(input["port"]?.ToString(), out var port) || port is < 1 or > 65535)
+        var peers = type == "wireguard" ? input["peers"] as JsonArray : null;
+        if (type == "wireguard" && input["peers"] is not null && peers is null) throw new InvalidOperationException("WireGuard peers должен быть списком.");
+        if (peers is null && (string.IsNullOrWhiteSpace(input["server"]?.ToString()) || !int.TryParse(input["port"]?.ToString(), out var endpointPort) || endpointPort is < 1 or > 65535))
             throw new InvalidOperationException("У сервера отсутствует адрес или корректный порт.");
         var safe = new JsonObject();
         foreach (var pair in input.Where(pair => Fields.Contains(pair.Key))) safe[pair.Key] = pair.Value?.DeepClone();
         safe["type"] = type;
-        safe["port"] = port;
+        if (peers is null) safe["port"] = int.Parse(input["port"]!.ToString(), CultureInfo.InvariantCulture);
+        if (type == "wireguard")
+        {
+            if (input["pre-shared-key"] is { } shared) safe["pre-shared-key"] = shared.DeepClone();
+            else if (safe["preshared-key"] is { } legacy) safe["pre-shared-key"] = legacy.DeepClone();
+            safe.Remove("preshared-key");
+            if (input["ip-stack"] is { } stack) safe["ip-stack"] = stack.DeepClone();
+            if (peers is not null)
+            {
+                if (peers.Count is 0 or > 256) throw new InvalidOperationException("WireGuard должен содержать от 1 до 256 peers.");
+                var result = new JsonArray();
+                foreach (var node in peers)
+                {
+                    if (node is not JsonObject peer || string.IsNullOrWhiteSpace(peer["server"]?.ToString()) ||
+                        !int.TryParse(peer["port"]?.ToString(), out var peerPort) || peerPort is < 1 or > 65535)
+                        throw new InvalidOperationException("У WireGuard peer отсутствует адрес или корректный порт.");
+                    var clean = new JsonObject();
+                    foreach (var key in new[] { "server", "public-key", "pre-shared-key", "allowed-ips", "reserved" })
+                        if (peer[key] is { } value) clean[key] = value.DeepClone();
+                    clean["port"] = peerPort;result.Add(clean);
+                }
+                safe["peers"] = result;
+            }
+        }
         return new(name[..Math.Min(256, name.Length)], JsonSerializer.SerializeToElement(safe));
     }
 
@@ -77,12 +102,23 @@ public sealed partial class ProxyImporter : IProxyImporter
             var result = new JsonObject();
             foreach (var pair in mapping.Children)
             {
+                if (pair.Key.ToString() == "<<") continue;
                 if (pair.Key is not YamlScalarNode { Value: { } key } || result.ContainsKey(key)) throw new InvalidOperationException("Повторяющийся или недопустимый ключ YAML.");
                 // Identifiers and credentials are text, even when their YAML spelling is numeric.
                 result[key] = pair.Value is YamlScalarNode textScalar && key is
-                    ("short-id" or "uuid" or "password" or "username" or "public-key" or "private-key" or "preshared-key" or "token")
+                    ("short-id" or "uuid" or "password" or "username" or "public-key" or "private-key" or "preshared-key" or "pre-shared-key" or "token")
                     ? JsonValue.Create(key == "short-id" && textScalar.Value is (null or "null" or "~") ? "" : textScalar.Value)
                     : ConvertYaml(pair.Value, depth + 1, ref budget);
+            }
+            foreach (var pair in mapping.Children.Where(p => p.Key.ToString() == "<<"))
+            {
+                var sources = pair.Value is YamlSequenceNode merged ? merged.Children.ToArray() : [pair.Value];
+                foreach (var source in sources)
+                {
+                    if (ConvertYaml(source, depth + 1, ref budget) is not JsonObject inherited) throw new InvalidOperationException("YAML merge должен ссылаться на объект.");
+                    foreach (var field in inherited)
+                        if (!result.ContainsKey(field.Key)) result[field.Key] = field.Value?.DeepClone();
+                }
             }
             return result;
         }

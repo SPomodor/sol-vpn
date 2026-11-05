@@ -7,7 +7,7 @@ public enum ProxyGroupKind { Select, UrlTest, Fallback, LoadBalance }
 public sealed record ProxyGroup(string Id, string Name, ProxyGroupKind Kind, string[] Members,
     string? SubscriptionId = null, string? SelectedMemberId = null,
     string Url = "https://www.gstatic.com/generate_204", int IntervalSeconds = 300, int ToleranceMs = 50,
-    string Strategy = "consistent-hashing")
+    string Strategy = "consistent-hashing", ProxyGroupKind? SourceKind = null)
 {
     public string EngineName => "SOL-G-" + Id;
     public static void ValidateAll(IReadOnlyList<ProxyGroup> groups, IReadOnlyList<ProxyProfile> profiles)
@@ -19,7 +19,7 @@ public sealed record ProxyGroup(string Id, string Name, ProxyGroupKind Kind, str
         foreach (var g in groups)
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(g.Id, "^[A-Za-z0-9-]{1,160}$") || string.IsNullOrWhiteSpace(g.Name) || g.Name.Length > 128 || g.Name.Any(char.IsControl) ||
-                !Enum.IsDefined(g.Kind) || g.Members is null || g.Members.Length is 0 or > 10000 || g.Members.Any(m => !targets.Contains(m)) ||
+                !Enum.IsDefined(g.Kind) || (g.SourceKind is { } sourceKind && (!Enum.IsDefined(sourceKind) || g.SubscriptionId is null)) || g.Members is null || g.Members.Length is 0 or > 10000 || g.Members.Any(m => !targets.Contains(m)) ||
                 g.Members.Distinct().Count() != g.Members.Length || (g.SelectedMemberId is not null && !g.Members.Contains(g.SelectedMemberId)) ||
                 !Uri.TryCreate(g.Url, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https") || url.UserInfo.Length > 0 ||
                 g.IntervalSeconds is < 10 or > 86400 || g.ToleranceMs is < 0 or > 10000 || g.Strategy is not ("consistent-hashing" or "round-robin" or "sticky-sessions"))

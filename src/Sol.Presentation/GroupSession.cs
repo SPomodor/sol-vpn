@@ -18,7 +18,7 @@ public sealed partial class ShellViewModel
     {
         var profile = _catalog?.State.Profiles.FirstOrDefault(p => p.Id == id);
         if (profile is null) return _demo ? "VLESS" : "";
-        return profile.Parameters.TryGetProperty("type", out var type) ? type.GetString() ?? "" : "";
+        return profile.Parameters.TryGetProperty("type", out var type) ? type.GetString() == "wireguard" ? "WireGuard" : type.GetString() ?? "" : "";
     }
     public string? CurrentGroupMember(string? id)
     {
@@ -104,6 +104,11 @@ public sealed partial class ShellViewModel
         if (_catalog is null || !CanConfigure) throw new InvalidOperationException("Группы сейчас недоступны для изменения.");
         await RunLiveAsync(() => _catalog.SaveGroupAsync(group, _lifetime.Token));
         Notice("Группа сохранена.");
+    }
+    public async Task SetProxyGroupKindAsync(string id, ProxyGroupKind? kind)
+    {
+        if (_catalog is null || !CanConfigure) return;
+        await RunLiveAsync(() => _catalog.SetGroupKindAsync(id, kind, _lifetime.Token));
     }
     public async Task DeleteProxyGroupAsync(string id)
     {

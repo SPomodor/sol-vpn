@@ -157,7 +157,7 @@ public sealed partial class MainWindow
         if (!expander.IsExpanded || Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(expander, b => b.Tag?.ToString() == groupId + ":" + group.Members.Last()) is null)
             throw new InvalidOperationException("Search did not reveal matching group members.");
         search.Text = "";await Task.Delay(50);
-        _visibleProxyGroups["$root"].IsExpanded = false;
+        if (_visibleProxyGroups.TryGetValue("$root", out var root)) root.IsExpanded = false;
     }
 
     private async Task VerifySubscriptionDeletionAsync(string groupId, string directory)

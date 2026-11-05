@@ -26,7 +26,8 @@ public sealed class LatencyProbe(string binary, string dataDirectory, IMihomoDia
                     int? latency = null;string? error = null;
                     try
                     {
-                        var server = profile.Parameters.GetProperty("server").GetString()!;
+                        var endpoint = profile.Parameters.TryGetProperty("peers", out var peers) && peers.ValueKind == System.Text.Json.JsonValueKind.Array && peers.GetArrayLength() > 0 ? peers[0] : profile.Parameters;
+                        var server = endpoint.GetProperty("server").GetString()!;
                         if (mode == ServerPingMode.Icmp)
                         {
                             using var ping = new Ping();
@@ -40,7 +41,7 @@ public sealed class LatencyProbe(string binary, string dataDirectory, IMihomoDia
                             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                             deadline.CancelAfter(timeoutMs);
                             var watch = Stopwatch.StartNew();
-                            await client.ConnectAsync(server, profile.Parameters.GetProperty("port").GetInt32(), deadline.Token);
+                            await client.ConnectAsync(server, endpoint.GetProperty("port").GetInt32(), deadline.Token);
                             latency = (int)watch.ElapsedMilliseconds;
                         }
                     }

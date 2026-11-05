@@ -8,7 +8,7 @@ using Sol.Infrastructure.Zapret;
 using Sol.Infrastructure.Profiles;
 using Sol.Infrastructure.Mihomo;
 
-if (!args.Any(a => a is "--all" or "--telegram" or "--telegram-all-dcs" or "--geo" or "--catalogs" or "--validate-profiles" or "--inspect-routing" or "--subscription-policy"))
+if (!args.Any(a => a is "--all" or "--telegram" or "--telegram-all-dcs" or "--geo" or "--catalogs" or "--validate-profiles" or "--inspect-routing" or "--subscription-policy" or "--subscription-stdin"))
 {
     Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --telegram-all-dcs | --geo | --catalogs | --validate-profiles | --inspect-routing | --subscription-policy [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
     return 0;
@@ -35,16 +35,22 @@ async Task Check(string name, Func<Task<(bool Passed, object Detail)>> action)
 }
 bool Selected(string name) => args.Contains("--all") || args.Contains("--" + name);
 var tasks = new List<Task>();
-if (args.Contains("--subscription-policy")) tasks.Add(Check("subscription-policy", async () =>
+if (args.Contains("--subscription-policy") || args.Contains("--subscription-stdin")) tasks.Add(Check("subscription-policy", async () =>
 {
     var state = new ProtectedProfileCatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state")).Load().Value;
     using var source = new HttpsSubscriptionSource();using var diagnostics = new MihomoDiagnostics();
     var totalProfiles = 0;var totalGroups = 0;var totalRules = 0;var index = 0;
-    foreach (var subscription in state.Subscriptions.Where(s => s.Url.Length > 0).DistinctBy(s => s.Url))
+    var metadata = new List<object>();
+    var urls = args.Contains("--subscription-stdin") ? new[] { (await Console.In.ReadToEndAsync(token)).Trim() } : state.Subscriptions.Where(s => s.Url.Length > 0).Select(s => s.Url).Distinct().ToArray();
+    foreach (var subscriptionUrl in urls)
     {
         var target = Path.Combine(directory, "subscription-" + index++);
+        var response = await source.FetchAsync(new Uri(subscriptionUrl), token);
+        var yaml = new YamlDotNet.RepresentationModel.YamlStream();yaml.Load(new StringReader(response.Text));
+        var root = yaml.Documents[0].RootNode as YamlDotNet.RepresentationModel.YamlMappingNode;
+        var warp = root?.Children.FirstOrDefault(p => p.Key.ToString() == "warp-common").Value as YamlDotNet.RepresentationModel.YamlMappingNode;
         var catalog = new Sol.Core.Profiles.ProfileCatalog(new ProtectedProfileCatalogStore(target), new ProxyImporter(), source);
-        await catalog.ImportAsync(subscription.Url, "Subscription QA", null, token);
+        await catalog.ImportAsync(response.Text, "Subscription QA", null, token);
         var imported = catalog.State;
         var runtime = Path.Combine(target, "runtime");
         using var geo = new GeoDataCatalog(Path.Combine(target, "geo"));
@@ -56,8 +62,14 @@ if (args.Contains("--subscription-policy")) tasks.Add(Check("subscription-policy
         try { await engine.ValidateAsync(configuration, secret, token); }
         catch { await File.WriteAllLinesAsync(Path.Combine(target, "validation.log"), engine.RecentLogs, token);throw; }
         totalProfiles += imported.Profiles.Length;totalGroups += imported.Groups.Length;totalRules += imported.ImportedRules.Length;
+        metadata.Add(new { Protocols = imported.Profiles.GroupBy(p => p.Parameters.GetProperty("type").GetString()).Select(g => new { Type = g.Key, Count = g.Count() }).ToArray(),
+            Groups = imported.Groups.Select(g => new { g.Name, g.Kind, Members = g.Members.Length }).ToArray(),
+            HasRuFast = imported.Profiles.Any(p => p.Name.Contains("RU FAST", StringComparison.OrdinalIgnoreCase)),
+            RootFields = root?.Children.Keys.Select(k => k.ToString()).ToArray(), WarpFields = warp?.Children.Keys.Select(k => k.ToString()).ToArray(),
+            WarpType = warp?.Children.FirstOrDefault(p => p.Key.ToString() == "type").Value?.ToString(),
+            WarpName = warp?.Children.FirstOrDefault(p => p.Key.ToString() == "name").Value?.ToString() });
     }
-    return (true, new { Subscriptions = index, Profiles = totalProfiles, Groups = totalGroups, Rules = totalRules });
+    return (true, new { Subscriptions = index, Profiles = totalProfiles, Groups = totalGroups, Rules = totalRules, Metadata = metadata });
 }));
 if (args.Contains("--inspect-routing")) tasks.Add(Check("routing-metadata", () =>
 {

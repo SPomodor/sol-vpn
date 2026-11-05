@@ -143,5 +143,20 @@ public sealed class PolicyImportTests : IDisposable
         Assert.NotEqual(second.Id, updated.Id);Assert.Equal(updated.Id, catalog.State.SelectedId);Assert.Contains(updated.Id, catalog.State.Favorites);
         Assert.Equal(updated.Id, catalog.State.Groups.Single(g => g.Id == group.Id).SelectedMemberId);
     }
+    [Fact]
+    public async Task GroupKindCanBeOverriddenWithoutACopyAndRestoredAfterRefresh()
+    {
+        var catalog = Catalog();await catalog.ImportAsync(Configuration, "Policy", null, default);
+        var source = catalog.State.Subscriptions.Single();var group = catalog.State.Groups.Single(g => g.Name == "Auto");
+        await catalog.SetGroupKindAsync(group.Id, ProxyGroupKind.Select);
+        Assert.Equal(ProxyGroupKind.UrlTest, catalog.State.Groups.Single(g => g.Id == group.Id).SourceKind);
+        await catalog.ImportAsync(Configuration.Replace("name: Auto, type: url-test", "name: Auto, type: fallback"), "Policy", source.Id, default);
+        Assert.Equal(4, catalog.State.Groups.Length);
+        var updated = catalog.State.Groups.Single(g => g.Id == group.Id);
+        Assert.Equal(ProxyGroupKind.Select, updated.Kind);Assert.Equal(ProxyGroupKind.Fallback, updated.SourceKind);
+        await catalog.SetGroupKindAsync(group.Id, null);
+        Assert.Equal(ProxyGroupKind.Fallback, catalog.State.Groups.Single(g => g.Id == group.Id).Kind);
+        Assert.Null(catalog.State.Groups.Single(g => g.Id == group.Id).SourceKind);
+    }
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }
 }

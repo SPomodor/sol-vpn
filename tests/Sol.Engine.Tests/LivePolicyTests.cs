@@ -83,6 +83,31 @@ public sealed partial class EngineLifecycleTests
         await control.VerifyRuleProvidersAsync(port, secret, state.RuleProviders.Select(p => p.EngineName).ToArray(), default);
         Assert.Equal(EnginePhase.Running, engine.Snapshot.Phase);
     }
+    [Fact]
+    public async Task RealCoreValidatesWireGuardPeersAndYamlMergeWithoutStartingCapture()
+    {
+        const string yaml = """
+            warp-common: &warp-common
+              type: wireguard
+              ip: 172.16.0.2
+              private-key: eCtXsJZ27+4PbhDkHnB923tkUn2Gj59wZw5wFA75MnU=
+              peers:
+                - {server: 127.0.0.1, port: 51820, public-key: 'Cr8hWlKvtDt7nrvf+f0brNQQzabAqrjfBvas9pmowjo=', allowed-ips: ['0.0.0.0/0']}
+            proxies:
+              - <<: *warp-common
+                name: RU FAST
+            proxy-groups:
+              - {name: PROXY, type: select, proxies: [RU FAST]}
+            rules: ['MATCH,PROXY']
+            """;
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(Path.Combine(_directory, "wg-state")), new ProxyImporter(), new OfflineSource());
+        await catalog.ImportAsync(yaml, "WG", null, default);
+        var state = catalog.State;var secret = new string('s', 64);
+        var config = MihomoConfiguration.Compose(state.Profiles, state.SelectedId!, new(19091, 19092, secret), state.ImportedRules, [], state.Groups);
+        using var diagnostics = new MihomoDiagnostics();await using var engine = new MihomoEngine(Binary, Path.Combine(_directory, "wg-runtime"), diagnostics);
+        await engine.ValidateAsync(config, secret, default);
+        Assert.Equal(EnginePhase.Stopped, engine.Snapshot.Phase);
+    }
     private sealed class OfflineSource : ISubscriptionSource
     { public Task<SubscriptionContent> FetchAsync(Uri uri, CancellationToken token) => throw new InvalidOperationException("Offline test."); }
 }

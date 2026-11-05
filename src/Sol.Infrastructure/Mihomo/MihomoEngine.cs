@@ -245,7 +245,7 @@ public sealed class MihomoEngine : IMihomoEngine
         if (configuration.Length > 16 * 1024 * 1024) throw new InvalidOperationException("Слишком большая конфигурация ядра.");
         using var document = JsonDocument.Parse(configuration, new() { MaxDepth = 32 });
         var values = new HashSet<string>(StringComparer.Ordinal) { controllerSecret };
-        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "token", "username", "url"];
+        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "pre-shared-key", "token", "username", "url"];
         void Visit(JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.Object)
