@@ -77,11 +77,13 @@ if (args.Contains("--inspect-routing")) tasks.Add(Check("routing-metadata", () =
     var settings = new Sol.Infrastructure.Settings.ProtectedPreferencesStore(data).Load().Value;
     var routes = new ProtectedRoutingStore(data).Load().Value;
     var saved = new ProtectedProfileCatalogStore(data).Load().Value;
+    var expectedUrl = args.Contains("--compare-saved-url") ? Console.In.ReadToEnd().Trim() : null;
     var ruFast = saved.Profiles.Where(p => p.Name.Contains("RU FAST", StringComparison.OrdinalIgnoreCase)).Select(p => p.Id).ToHashSet();
     return Task.FromResult<(bool, object)>((true, new { settings.AutoPreferVpn, settings.GlobalRouting,
         SavedCatalog = new { Profiles = saved.Profiles.Length, HasRuFast = ruFast.Count > 0,
             Protocols = saved.Profiles.GroupBy(p => p.Parameters.GetProperty("type").GetString()).Select(g => new { Type = g.Key, Count = g.Count() }).ToArray(),
-            Subscriptions = saved.Subscriptions.Select(s => new { s.UpdatedAt, Profiles = saved.Profiles.Count(p => p.SubscriptionId == s.Id) }).ToArray(),
+            Subscriptions = saved.Subscriptions.Select(s => new { s.UpdatedAt, Profiles = saved.Profiles.Count(p => p.SubscriptionId == s.Id), MatchesExpectedUrl = expectedUrl is null ? (bool?)null : s.Url == expectedUrl,
+                FormatSuffix = new[] { "clash", "mihomo", "xray", "sing-box", "singbox", "v2ray" }.FirstOrDefault(format => Uri.TryCreate(s.Url, UriKind.Absolute, out var uri) && uri.AbsolutePath.TrimEnd('/').EndsWith("/" + format, StringComparison.OrdinalIgnoreCase)) }).ToArray(),
             Groups = saved.Groups.Select(g => new { g.Name, g.Kind, Members = g.Members.Length, IncludesRuFast = g.Members.Any(ruFast.Contains) }).ToArray() },
         Rules = routes.Rules.GroupBy(rule => new { rule.Kind, rule.Action, rule.Enabled }).Select(group => new { group.Key, Count = group.Count() }).ToArray() }));
 }));
