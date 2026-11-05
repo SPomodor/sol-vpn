@@ -37,6 +37,35 @@ public sealed class PolicyImportTests : IDisposable
     private ProfileCatalog Catalog(Source? source = null) => new(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), source ?? new());
 
     [Fact]
+    public async Task SourceScopeKeepsOnlyItsPoliciesWithoutChangingStoredRulesOrLegacyGroups()
+    {
+        var catalog = Catalog();await catalog.ImportAsync(Configuration, "One", null, default);
+        var first = catalog.State.Subscriptions.Single().Id;
+        await catalog.ImportAsync(Configuration.Replace("10001", "10003"), "Two", null, default);
+        var state = catalog.State;var second = state.Subscriptions.Single(s => s.Id != first).Id;
+        var foreignGroup = state.Groups.First(g => g.SubscriptionId == second);
+        var foreignProfile = state.Profiles.First(p => p.SubscriptionId == second);
+        var foreignProvider = state.RuleProviders.Single(p => p.SubscriptionId == second);
+        var legacy = new ProxyGroup("legacy", "Legacy", ProxyGroupKind.Select, [foreignProfile.Id], SelectedMemberId: foreignProfile.Id);
+        state = state with { Groups = [..state.Groups, legacy] };
+        RouteRule global = new("global", RouteKind.Domain, "local.example", RouteAction.Direct);
+        RouteRule crossGroup = new("cross-group", RouteKind.Domain, "foreign.example", RouteAction.Group, TargetId: foreignGroup.Id);
+        RouteRule crossProvider = new("cross-provider", RouteKind.Native, "RULE-SET," + foreignProvider.EngineName, RouteAction.Reject);
+        var rules = state.ImportedRules.Concat([global, crossGroup, crossProvider]).ToArray();
+        var scoped = SubscriptionPolicyScope.Create(state, rules, false, first);
+        Assert.Equal(2, scoped.Profiles.Length);Assert.All(scoped.Profiles, p => Assert.Equal(first, p.SubscriptionId));
+        Assert.Equal(5, scoped.Groups.Length);Assert.Single(scoped.Providers);
+        Assert.Equal(5, scoped.Rules.Length);Assert.Contains(global, scoped.Rules);
+        Assert.DoesNotContain(scoped.Rules, r => r.SubscriptionId == second || r.Id.StartsWith("cross-"));
+        Assert.Equal(new[] { "REJECT" }, scoped.Groups.Single(g => g.Id == "legacy").Members);
+        Assert.Equal(foreignProfile.Id, legacy.SelectedMemberId);Assert.Equal(new[] { foreignProfile.Id }, legacy.Members);
+        using var config = JsonDocument.Parse(MihomoConfiguration.Compose(scoped.Profiles, scoped.Profiles[0].Id, new(17891, 17890, new string('s', 64)), scoped.Rules, [], scoped.Groups, null, scoped.Providers));
+        Assert.Equal(2, config.RootElement.GetProperty("proxies").GetArrayLength());
+        var merged = SubscriptionPolicyScope.Create(state, rules, true, first);
+        Assert.Same(state.Profiles, merged.Profiles);Assert.Same(rules, merged.Rules);Assert.Same(state.Groups, merged.Groups);
+    }
+
+    [Fact]
     public async Task ImportsNamespacesGroupsRulesAndProvidersWithoutImportingSystemOptions()
     {
         var catalog = Catalog();await catalog.ImportAsync(Configuration, "Test", null, default);

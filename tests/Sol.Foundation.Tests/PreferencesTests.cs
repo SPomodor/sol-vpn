@@ -14,7 +14,8 @@ public sealed class PreferencesTests : IDisposable
     public void SettingsSurviveNewStoreInstanceWithoutPlaintextSecrets()
     {
         var first = Store.Load();
-        var value = new UserPreferences { ControllerSecret = "private-api-token-123", PingTimeoutMs = 7000, PingMode = ServerPingMode.Mihomo };
+        Assert.False(first.Value.MergeSubscriptions);
+        var value = new UserPreferences { ControllerSecret = "private-api-token-123", PingTimeoutMs = 7000, PingMode = ServerPingMode.Mihomo, MergeSubscriptions = true, SelectedSubscriptionId = "source-remembered" };
         var saved = Store.Save(value, first.Revision);
         var loaded = Store.Load();
         Assert.Equal(saved, loaded);

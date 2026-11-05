@@ -4,10 +4,18 @@ using Sol.Presentation.Collections;
 
 namespace Sol.Presentation;
 
-public sealed record GroupTargetChoice(string Id, string Name) { public override string ToString() => Name; }
-
 public sealed partial class ShellViewModel
 {
+    private bool _mergeSubscriptions;
+    public bool MergeSubscriptions { get => _mergeSubscriptions;set { Set(ref _mergeSubscriptions, value);RefreshViews(); } }
+    public ServerProfile[] ScopedProfiles => Profiles.Where(p => MergeSubscriptions || p.SubscriptionId == SelectedSubscriptionId).ToArray();
+    public ProxyGroup[] ScopedProxyGroups => ProxyGroups.Where(g => g.SubscriptionId is not null && (MergeSubscriptions || g.SubscriptionId == SelectedSubscriptionId)).ToArray();
+    private void EnsureSelectedSubscription()
+    {
+        if (Subscriptions.Any(s => s.Id == SelectedSubscriptionId)) return;
+        var groupSource = ProxyGroups.FirstOrDefault(g => g.Id == SelectedGroupId)?.SubscriptionId;
+        SelectedSubscriptionId = Subscriptions.FirstOrDefault(s => s.Id == (groupSource ?? Selected?.SubscriptionId))?.Id ?? Subscriptions.FirstOrDefault()?.Id;
+    }
     public BulkObservableCollection<ProxyGroup> ProxyGroups { get; } = [];
     public string? SelectedGroupId => _catalog?.State.SelectedGroupId;
     private readonly Dictionary<string, ProxyRuntime> _proxyRuntime = [];
@@ -73,10 +81,6 @@ public sealed partial class ShellViewModel
         Visit(id);return result.ToArray();
     }
     public string TargetName(string id) => ProxyGroups.FirstOrDefault(g => g.Id == id)?.Name ?? Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
-    public GroupTargetChoice[] GroupMembers(string? excluding = null) =>
-        Profiles.Select(p => new GroupTargetChoice(p.Id, p.Name))
-            .Concat(ProxyGroups.Where(g => g.Id != excluding).Select(g => new GroupTargetChoice(g.Id, "Группа: " + g.Name)))
-            .Concat([new("DIRECT", "Напрямую · DIRECT"), new("REJECT", "Блокировать · REJECT")]).ToArray();
     public RuleActionChoice[] GroupRuleActions(string? existing = null)
     {
         var choices = ProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, "Группа: " + g.Name)).ToList();

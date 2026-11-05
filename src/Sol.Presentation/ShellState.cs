@@ -88,7 +88,7 @@ public sealed partial class ShellViewModel : IRulesListModel
         Subscriptions.Add(new("reserve","Резервная подписка","https://example.net/demo",DateTimeOffset.Now.AddHours(-3),3,"Без ограничения"));
         string[] names=["🇳🇱 Нидерланды · Amsterdam","🇩🇪 Германия · Frankfurt","🇫🇮 Финляндия · Helsinki","🇫🇷 Франция · Paris","🇸🇪 Швеция · Stockholm","🇨🇭 Швейцария · Zurich","🇬🇧 Великобритания · London","🇵🇱 Польша · Warsaw","🇺🇸 США · New York"];
         for(var index=0;index<names.Length;index++)Profiles.Add(new("server-"+index,index<6?"main":"reserve",names[index]));
-        _selected=Profiles[1];SeedPresets();
+        _selected=Profiles[1];_selectedSubscriptionId=_selected.SubscriptionId;SeedPresets();
         foreach(var (kind,value,action) in new[]{(RuleValueKind.Geosite,"youtube","vpn-zapret"),(RuleValueKind.FullDomain,"check.torproject.org","vpn-zapret"),(RuleValueKind.Domain,"telegram.org","vpn"),(RuleValueKind.Domain,"example.org","direct"),(RuleValueKind.Process,"Discord.exe","vpn"),(RuleValueKind.Domain,"ads.example","block")})SaveSingleConditionRule(null,kind,value,action);
         Rules[^1].Enabled=false;
         DomainSets.Add(new("Рабочие сервисы",["example.org","cdn.example.org"]));DomainSets.Add(new("Медиа",["video.example","static.example"]));

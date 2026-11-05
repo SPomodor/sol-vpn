@@ -31,6 +31,8 @@ public sealed partial class MainWindow
     }
     private FrameworkElement SubscriptionBehaviorSettings()
     {
+        var merge = Check("Объединять подписки", () => Model.MergeSubscriptions, value => Model.MergeSubscriptions = value);
+        Watch(() => merge.IsEnabled = !_preview && Model.CanConfigure);
         var enabled = Check("Автообновление подписок", () => Model.AutoRefreshSubscriptions, value => Model.AutoRefreshSubscriptions = value);
         var interval = new NumberBox { Name = "SubscriptionRefreshHours", Value = Model.SubscriptionRefreshMinutes / 60d, Minimum = .25, Maximum = 720, SmallChange = 1, LargeChange = 12,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 140 };
@@ -39,6 +41,6 @@ public sealed partial class MainWindow
         Watch(() => interval.IsEnabled = !_preview && Model.AutoRefreshSubscriptions && !Model.IsBusy);
         var hint = "По умолчанию каждые 12 часов, пока SOL запущен; пропущенное обновление выполняется при следующем запуске. Локальные правила и работающий сеанс сохраняются. При ошибке загрузки остаётся прежняя версия подписки.";
         ToolTipService.SetToolTip(enabled, hint);ToolTipService.SetToolTip(interval, hint);
-        return Panel(Stack(enabled, SelectionRow(Text("Интервал, часы"), interval)));
+        return Panel(Stack(merge, Text("По умолчанию каждый источник показывает только свои серверы и группы. Объединение включает общий список подписок и файлов.", "Caption"), enabled, SelectionRow(Text("Интервал, часы"), interval)));
     }
 }

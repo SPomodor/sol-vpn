@@ -17,6 +17,8 @@ public sealed record UserPreferences
     public bool AutoPreferVpn { get; init; } = true;
     public bool AutoRefreshSubscriptions { get; init; } = true;
     public int SubscriptionRefreshMinutes { get; init; } = 720;
+    public bool MergeSubscriptions { get; init; }
+    public string SelectedSubscriptionId { get; init; } = "";
     public int TelegramPort { get; init; } = 1443;
     public string TelegramSecret { get; init; } = "";
     public string ZapretPresetId { get; init; } = "community.combo.recommended";
@@ -36,6 +38,7 @@ public sealed record UserPreferences
         if (!Enum.IsDefined(PingMode)) throw new ArgumentException("Неизвестный режим проверки.");
         if (Theme is not ("Default" or "Light" or "Dark")) throw new ArgumentException("Неизвестная тема.");
         if (SubscriptionRefreshMinutes is < 15 or > 43200) throw new ArgumentException("Недопустимый интервал обновления подписок.");
+        if (SelectedSubscriptionId is null || SelectedSubscriptionId.Length > 160 || SelectedSubscriptionId.Any(char.IsControl)) throw new ArgumentException("Недопустимый выбранный источник.");
         if (ZapretPresetId is null || ZapretPresetId.Length > 160 || ZapretFavorites is null || ZapretFavorites.Length > 160000 ||
             ZapretFavorites.Split('\n').Any(id => id.Length > 160) || StrategyScope is < 0 or > 2) throw new ArgumentException("Недопустимые настройки zapret2.");
         if (TelegramPort is < 1 or > 65535 || TelegramSecret is null || (TelegramSecret.Length > 0 &&

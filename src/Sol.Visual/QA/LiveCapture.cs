@@ -66,8 +66,7 @@ public sealed partial class MainWindow
             await Model.ChooseGroupMemberAsync(importedGroup.Id, importedGroup.Members[1]);
             await Model.ChooseProxyGroupAsync(importedGroup.Id);
             if (Model.SelectedGroupId != importedGroup.Id || !Model.SelectedName.Contains(importedGroup.Name)) throw new InvalidOperationException("Group selection was not persisted/projected.");
-            await Model.SaveProxyGroupAsync(new("qa-auto", "Автовыбор · QA", Sol.Core.Profiles.ProxyGroupKind.UrlTest, Model.Profiles.Select(p => p.Id).ToArray()));
-            await VerifyGroupDialogAsync(directory);
+            await VerifySubscriptionScopeAsync(directory, importedGroup.SubscriptionId!);
             await VerifyGroupBrowserAsync(importedGroup.Id);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
@@ -96,7 +95,7 @@ public sealed partial class MainWindow
             await VerifyFullStrategyClearAsync(directory);
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; source dropdown isolation, merge settings checkbox and persistence, absence of manual group creation, imported groups/rules, actual member tile invocation, search, collapse/navigation state, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -155,23 +154,38 @@ public sealed partial class MainWindow
         _pageHost.Content = previous;
     }
 
-    private async Task VerifyGroupDialogAsync(string directory)
+    private async Task VerifySubscriptionScopeAsync(string directory, string sourceId)
     {
-        var count = Model.ProxyGroups.Count;
-        var pending = ProxyGroupDialogAsync(kind: Sol.Core.Profiles.ProxyGroupKind.Fallback);
-        await Task.Delay(200);
-        if (_activeDialog is not { IsLoaded: true } dialog) throw new InvalidOperationException("Group editor was not shown.");
-        var name = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBox>(dialog, box => box.Header?.ToString() == "Название")
-            ?? throw new InvalidOperationException("Group name field missing.");
-        name.Text = "Резервная группа · QA";
-        await CaptureAsync(Path.Combine(directory, "group-editor.png"), dialog);
-        var primary = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(dialog, button => button.Name == "PrimaryButton")
-            ?? throw new InvalidOperationException("Group save button missing.");
-        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(primary);
-        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
-        await pending.WaitAsync(TimeSpan.FromSeconds(10));
-        if (Model.ProxyGroups.Count != count + 1 || !Model.ProxyGroups.Any(g => g.Name == name.Text && g.Members.Length == Model.Profiles.Count))
-            throw new InvalidOperationException("Group dialog did not persist its selected members.");
+        Model.Page = "servers";_serversTab = "Серверы";RefreshPage();await Task.Delay(100);
+        var selector = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => box.DisplayMemberPath == "Name")
+            ?? throw new InvalidOperationException("Subscription source selector missing.");
+        if (Model.MergeSubscriptions || selector.SelectedItem is not SubscriptionInfo selected || selected.Id != sourceId || Model.ScopedProfiles.Length != 2)
+            throw new InvalidOperationException("Default source isolation is incorrect.");
+        var other = Model.Subscriptions.First(s => s.Id != sourceId);
+        selector.SelectedItem = other;await Task.Delay(100);
+        if (Model.ScopedProfiles.Length != 1 || _visibleProxyGroups.ContainsKey(Model.ProxyGroups[0].Id))
+            throw new InvalidOperationException("Switching source left foreign servers/groups visible.");
+        selector.SelectedItem = Model.Subscriptions.Single(s => s.Id == sourceId);await Task.Delay(100);
+        await CaptureAsync(Path.Combine(directory, "source-isolated.png"), _root);
+        Model.Page = "settings";RefreshPage();await Task.Delay(100);
+        var merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(_pageHost, box => box.Content?.ToString() == "Объединять подписки")
+            ?? throw new InvalidOperationException("Merge subscriptions setting missing.");
+        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(merge)
+            .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
+        if (!Model.MergeSubscriptions || !_foundation.Model.Preferences.MergeSubscriptions || Model.ScopedProfiles.Length != 3)
+            throw new InvalidOperationException("Merge setting was not applied/persisted.");
+        Model.Page = "servers";RefreshPage();await Task.Delay(100);
+        if (!_visibleProxyGroups.ContainsKey("$root") || !_visibleProxyGroups.ContainsKey(Model.ProxyGroups[0].Id))
+            throw new InvalidOperationException("Merged list is missing source groups or standalone servers.");
+        if (VisualElements<Microsoft.UI.Xaml.Controls.Button>(_pageHost).Any(button => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Создать группу"))
+            throw new InvalidOperationException("Manual group creation is still exposed.");
+        await CaptureAsync(Path.Combine(directory, "sources-merged.png"), _root);
+        Model.Page = "settings";RefreshPage();await Task.Delay(100);
+        merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(_pageHost, box => box.Content?.ToString() == "Объединять подписки")!;
+        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(merge)
+            .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
+        if (Model.MergeSubscriptions || _foundation.Model.Preferences.MergeSubscriptions || Model.SelectedSubscriptionId != sourceId || Model.ScopedProfiles.Length != 2)
+            throw new InvalidOperationException("Disabling merge did not restore the selected source.");
     }
 
     private async Task VerifyGroupBrowserAsync(string groupId)

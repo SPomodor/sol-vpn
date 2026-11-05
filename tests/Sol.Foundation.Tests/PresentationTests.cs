@@ -39,14 +39,48 @@ public sealed class PresentationTests : IDisposable
         public IReadOnlyList<string> RecentLogs => [];
         public Func<ConnectionRequest, Task>? SwitchHandler;
         public int Disconnects;
+        public ConnectionRequest? LastRequest;
+        public int Requests;
         public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
-        { Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
+        { LastRequest = request;Requests++;Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => SwitchHandler?.Invoke(request) ?? ConnectAsync(request, false, token);
         public Task ReconnectAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
         public Task DisconnectAsync(CancellationToken token = default)
         { Disconnects++;Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task SourceBrowserIsSeparateFromLiveSelectionAndMergePreferenceSurvivesRestart()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();var preferences = new UserPreferences();
+        using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, connection, new Probe(), a => a(), (_, _) => { }, () => preferences, value => preferences = value);
+        await model.ImportAsync("socks5://127.0.0.1:10001#First", "First file");var first = model.SelectedSubscriptionId;
+        await model.ImportAsync("socks5://127.0.0.1:10002#Second", "Second file");var second = model.SelectedSubscriptionId;
+        Assert.NotEqual(first, second);Assert.False(model.MergeSubscriptions);
+        Assert.Equal("Second", Assert.Single(model.ScopedProfiles).Name);
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.Equal(first, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
+        var requests = connection.Requests;
+        model.SelectedSubscriptionId = first;model.SelectedSubscriptionId = second;
+        Assert.Equal(requests, connection.Requests); // browsing never changes an active connection
+        model.ChooseCommand.Execute(model.ScopedProfiles.Single());await model.ChooseCommand.Execution;
+        Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
+        model.MergeSubscriptions = true;
+        Assert.Equal(2, model.ScopedProfiles.Length);Assert.Equal(2, connection.LastRequest!.Profiles.Count);
+        Assert.True(preferences.MergeSubscriptions);Assert.Equal(second, preferences.SelectedSubscriptionId);
+        using (var restored = new ShellViewModel(false))
+        {
+            restored.AttachLive(catalog, rules, new Connection(), new Probe(), a => a(), (_, _) => { }, () => preferences);
+            Assert.True(restored.MergeSubscriptions);Assert.Equal(second, restored.SelectedSubscriptionId);
+        }
+        model.MergeSubscriptions = false;
+        Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
+        Assert.Equal(second, Assert.Single(model.ScopedProfiles).SubscriptionId);
     }
 
     [Fact]
@@ -281,7 +315,7 @@ public sealed class PresentationTests : IDisposable
         Assert.Equal(new[] { keep.Id }, catalog.State.Groups.Single(g => g.Id == "mixed").Members);
         Assert.Empty(catalog.State.RuleProviders);Assert.DoesNotContain(rules.State.Rules, r => r.SubscriptionId == source.Id);
         Assert.Equal(RouteAction.Reject, rules.State.Rules.Single(r => r.Id == "custom-target").Action);
-        Assert.False(rules.State.Rules.Single(r => r.Id == "custom-provider").Enabled);Assert.Null(model.SelectedSubscriptionId);
+        Assert.False(rules.State.Rules.Single(r => r.Id == "custom-provider").Enabled);Assert.Equal(keep.SubscriptionId, model.SelectedSubscriptionId);
         new ProtectedProfileCatalogStore(_directory).Load().Value.Validate();
         Sol.Infrastructure.Mihomo.MihomoConfiguration.Compose(catalog.State.Profiles, keep.Id, new(19090, 19091, new string('s', 64)), rules.State.Rules, [], catalog.State.Groups, "copy", []);
     }

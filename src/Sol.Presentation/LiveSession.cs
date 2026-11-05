@@ -37,6 +37,7 @@ public sealed partial class ShellViewModel
         Sol.Core.Zapret.IZapretService? zapret = null)
     {
         _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
+        if (preferences is not null) { _mergeSubscriptions = preferences().MergeSubscriptions;_selectedSubscriptionId = preferences().SelectedSubscriptionId; }
         _startBackground = startBackground;
         _geo = geo;_domains = domains;
         void CatalogChanged() => Dispatch(() => { SyncCatalog();ReconcileImportedRules();RequestRulesApply(); });
@@ -142,12 +143,13 @@ public sealed partial class ShellViewModel
         {
             System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
             {
-                if (args.PropertyName is not (nameof(AllowLiveConfiguration) or nameof(WarnProxyConflict) or nameof(AutoPreferVpn) or nameof(AutoRefreshSubscriptions) or nameof(SubscriptionRefreshMinutes))) return;
+                if (args.PropertyName is not (nameof(AllowLiveConfiguration) or nameof(WarnProxyConflict) or nameof(AutoPreferVpn) or nameof(AutoRefreshSubscriptions) or nameof(SubscriptionRefreshMinutes) or nameof(MergeSubscriptions) or nameof(SelectedSubscriptionId))) return;
                 try
                 {
                     savePreferences(preferences() with { AllowLiveConfiguration = AllowLiveConfiguration, WarnProxyConflict = WarnProxyConflict,
-                        AutoPreferVpn = AutoPreferVpn, AutoRefreshSubscriptions = AutoRefreshSubscriptions, SubscriptionRefreshMinutes = SubscriptionRefreshMinutes });
-                    if (args.PropertyName == nameof(AutoPreferVpn)) RequestRulesApply();
+                        AutoPreferVpn = AutoPreferVpn, AutoRefreshSubscriptions = AutoRefreshSubscriptions, SubscriptionRefreshMinutes = SubscriptionRefreshMinutes,
+                        MergeSubscriptions = MergeSubscriptions, SelectedSubscriptionId = SelectedSubscriptionId ?? "" });
+                    if (args.PropertyName is nameof(AutoPreferVpn) or nameof(MergeSubscriptions)) RequestRulesApply();
                 }
                 catch (Exception failure) { ReportError(failure); }
             };
@@ -168,8 +170,11 @@ public sealed partial class ShellViewModel
     private async Task ImportLiveAsync(string input, string name, string? id)
     {
         if (_catalog is null) throw new InvalidOperationException("Каталог не загружен.");
+        var before = _catalog.State.Subscriptions.Select(s => s.Id).ToHashSet();
         var count = await _catalog.ImportAsync(input, name, id, _lifetime.Token);
         SyncCatalog();ReconcileImportedRules(fail: true);SyncRules();
+        var imported = id ?? _catalog.State.Subscriptions.FirstOrDefault(s => !before.Contains(s.Id))?.Id;
+        if (imported is not null) SelectedSubscriptionId = imported;
         Notice(id is null ? $"Импортировано серверов: {count}" : $"Подписка обновлена: {count} серверов");
     }
     private async Task CheckLivePingsAsync(IReadOnlyCollection<string>? ids = null)
@@ -211,8 +216,11 @@ public sealed partial class ShellViewModel
         ReconcileImportedRules(fail: true);
         var catalog = _catalog ?? throw new InvalidOperationException("Каталог не загружен.");
         var selected = catalog.State.SelectedId ?? throw new InvalidOperationException("Выберите сервер.");
-        return new(catalog.State.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
-            ZapretEnabled, _ruleBook!.State.Rules, _ruleBook.State.DomainSets, catalog.State.Groups, catalog.State.SelectedGroupId, catalog.State.RuleProviders);
+        var source = catalog.State.Groups.FirstOrDefault(g => g.Id == catalog.State.SelectedGroupId)?.SubscriptionId ?? catalog.State.Profiles.First(p => p.Id == selected).SubscriptionId;
+        var scope = SubscriptionPolicyScope.Create(catalog.State, _ruleBook!.State.Rules, MergeSubscriptions, source);
+        if (!scope.Profiles.Any(p => p.Id == selected)) selected = scope.Profiles.FirstOrDefault()?.Id ?? throw new InvalidOperationException("В выбранном источнике нет серверов.");
+        return new(scope.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
+            ZapretEnabled, scope.Rules, _ruleBook.State.DomainSets, scope.Groups, catalog.State.SelectedGroupId, scope.Providers);
     }
     private void SyncCatalog()
     {
@@ -223,6 +231,7 @@ public sealed partial class ShellViewModel
             _catalog.State.Profiles.Count(p => p.SubscriptionId == s.Id), s.ExpiresAt is { } expires ? "до " + expires.ToLocalTime().ToString("dd.MM.yyyy") : "Срок не указан")));
         _favorites.Clear();foreach (var id in _catalog.State.Favorites) _favorites.Add(id);
         Selected = Profiles.FirstOrDefault(p => p.Id == _catalog.State.SelectedId);
+        EnsureSelectedSubscription();
         RefreshViews();Changed(null);
     }
     private void SyncRules()

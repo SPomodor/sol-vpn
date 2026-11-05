@@ -12,56 +12,51 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, bool> _expandedProxyGroups = [];
     private readonly Dictionary<string, string> _proxyGroupSearches = [];
     private readonly Dictionary<string, Expander> _visibleProxyGroups = [];
-    private Expander? _ownProxyGroupsSection;
 
     private FrameworkElement GroupsView(FrameworkElement tabs)
     {
         var cards = new StackPanel { Name = "ProxyGroupsList", Spacing = 10 };
         var search = Input("Поиск серверов и групп", () => Model.Search, value => Model.Search = value);
-        var pingAll = Button("Проверить задержку", async () => { if (!_preview) await Model.CheckServerPingsAsync(); });
-        Watch(() => { pingAll.Content = Model.IsPingingServers ? "Остановить проверку" : "Проверить задержку";pingAll.IsEnabled = !_preview && Model.Profiles.Count > 0; });
-        var create = Button("", () => _ = ProxyGroupDialogAsync());create.Content = new FontIcon { Glyph = "\uE710", FontSize = 14 };
-        AutomationProperties.SetName(create, "Создать группу");ToolTipService.SetToolTip(create, "Создать группу");
-        Watch(() => create.IsEnabled = !_preview && Model.CanConfigure);
+        var pingAll = Button("Проверить задержку", async () => { if (!_preview) await Model.CheckServerPingsAsync(Model.ScopedProfiles.Select(p => p.Id).ToArray()); });
+        Watch(() => { pingAll.Content = Model.IsPingingServers ? "Остановить проверку" : "Проверить задержку";pingAll.IsEnabled = !_preview && Model.ScopedProfiles.Length > 0; });
         var toolbar = Actions(Check("Избранное", () => Model.FavoritesOnly, value => Model.FavoritesOnly = value), pingAll,
-            Button("Добавить подписку", () => _ = SubscriptionDialogAsync()), create);
-        var subscription = Button("", () => Model.SelectedSubscriptionId = null);
-        Watch(() => { subscription.Visibility = Model.SelectedSubscriptionId is null ? Visibility.Collapsed : Visibility.Visible;subscription.Content = (Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId)?.Name ?? "Подписка") + "  ×"; });
-        toolbar.Children.Add(subscription);
+            Button("Добавить подписку", () => _ = SubscriptionDialogAsync()));
+        var subscription = new ComboBox { ItemsSource = Model.Subscriptions, DisplayMemberPath = "Name", PlaceholderText = "Выберите подписку или файл", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(subscription, "Выбранная подписка или файл");
+        var syncing = false;
+        subscription.SelectionChanged += (_, _) => { if (!syncing && subscription.SelectedItem is SubscriptionInfo source) Model.SelectedSubscriptionId = source.Id; };
+        Watch(() =>
+        {
+            syncing = true;subscription.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);syncing = false;
+            subscription.Visibility = Model.MergeSubscriptions ? Visibility.Collapsed : Visibility.Visible;subscription.IsEnabled = !_preview && !Model.IsBusy && Model.Subscriptions.Count > 0;
+        });
+        var sources = Stack(subscription, Live(() => Model.MergeSubscriptions ? "Объединённый список всех подписок и файлов" : "", "Caption"));
+        sources.Spacing = 0;
         string? structure = null;
         void Rebuild()
         {
             // Selections and latency update existing controls; only membership changes replace cards.
-            var next = string.Join('\n', Model.Profiles.Select(p => p.Id + ":" + p.Name).Concat(Model.ProxyGroups.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + g.SourceKind + ":" + string.Join('|', g.Members))));
+            var profiles = Model.ScopedProfiles;var imported = Model.ScopedProxyGroups;
+            var next = Model.MergeSubscriptions + ":" + Model.SelectedSubscriptionId + "\n" + string.Join('\n', profiles.Select(p => p.Id + ":" + p.Name).Concat(imported.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + g.SourceKind + ":" + string.Join('|', g.Members))));
             if (next == structure) return;
-            structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();_ownProxyGroupsSection = null;
-            if (Model.Profiles.Count == 0 && Model.ProxyGroups.Count == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
-            var imported = Model.ProxyGroups.Where(g => g.SubscriptionId is not null).ToArray();
-            if (imported.Length == 0) cards.Children.Add(ProxyGroupCard(null, true));
+            structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();
+            if (profiles.Length == 0 && imported.Length == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
+            if (imported.Length == 0) cards.Children.Add(ProxyGroupCard(null, true, profiles.Select(p => p.Id).ToArray()));
             foreach (var group in imported)
-                cards.Children.Add(ProxyGroupCard(group.Id, group.Id == Model.SelectedGroupId || group == Model.ProxyGroups.First()));
+                cards.Children.Add(ProxyGroupCard(group.Id, group.Id == Model.SelectedGroupId || group == imported.First()));
             if (imported.Length > 0)
             {
                 var assigned = imported.SelectMany(g => Model.GroupProfileIds(g.Id)).ToHashSet();
-                var remaining = Model.Profiles.Where(p => !assigned.Contains(p.Id)).Select(p => p.Id).ToArray();
+                var remaining = profiles.Where(p => !assigned.Contains(p.Id)).Select(p => p.Id).ToArray();
                 if (remaining.Length > 0) cards.Children.Add(ProxyGroupCard(null, false, remaining, "Другие серверы"));
-            }
-            var own = Model.ProxyGroups.Where(g => g.SubscriptionId is null).ToArray();
-            if (own.Length > 0)
-            {
-                var ownCards = new StackPanel { Spacing = 10 };
-                foreach (var group in own) ownCards.Children.Add(ProxyGroupCard(group.Id, false));
-                _ownProxyGroupsSection = new Expander { Header = $"Свои группы · {own.Length}", Content = ownCards,
-                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                cards.Children.Add(_ownProxyGroupsSection);
             }
         }
         Watch(Rebuild);
         var noResults = Live(() => (Model.Search.Length > 0 || Model.FavoritesOnly) &&
-            !Model.Profiles.Any(p => p.Name.Contains(Model.Search, StringComparison.OrdinalIgnoreCase) && (!Model.FavoritesOnly || Model.IsServerFavorite(p.Id))) &&
-            !Model.ProxyGroups.Any(g => g.Name.Contains(Model.Search, StringComparison.OrdinalIgnoreCase) && (!Model.FavoritesOnly || Model.GroupProfileIds(g.Id).Any(Model.IsServerFavorite)))
+            !Model.ScopedProfiles.Any(p => p.Name.Contains(Model.Search, StringComparison.OrdinalIgnoreCase) && (!Model.FavoritesOnly || Model.IsServerFavorite(p.Id))) &&
+            !Model.ScopedProxyGroups.Any(g => g.Name.Contains(Model.Search, StringComparison.OrdinalIgnoreCase) && (!Model.FavoritesOnly || Model.GroupProfileIds(g.Id).Any(Model.IsServerFavorite)))
             ? "Ничего не найдено. Измените запрос или фильтр." : "", "Caption");
-        var page = Page("Серверы", "", tabs, search, toolbar, cards, noResults, Live(() => Model.ProxyRuntimeStatus, "Caption"));
+        var page = Page("Серверы", "", tabs, sources, search, toolbar, cards, noResults, Live(() => Model.ProxyRuntimeStatus, "Caption"));
         // Poll only while this page is visible. Requests read localhost API and never start capture.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         CancellationTokenSource? polling = null;
@@ -117,10 +112,10 @@ public sealed partial class MainWindow
                 (Model.FavoritesOnly ? string.Join('|', Model.Profiles.Where(p => Model.IsServerFavorite(p.Id)).Select(p => p.Id)) : "all");
             if (!force && filters == nextFilters) return;
             filters = nextFilters;
-            var scope = Model.SelectedSubscriptionId is { } source ? Model.Profiles.Where(p => p.SubscriptionId == source).Select(p => p.Id).ToHashSet() : null;
+            var scope = !Model.MergeSubscriptions ? Model.ScopedProfiles.Select(p => p.Id).ToHashSet() : null;
             bool Match(string member) => (query.Length == 0 || Model.TargetName(member).Contains(query, StringComparison.OrdinalIgnoreCase)) &&
                 (global.Length == 0 || Model.TargetName(member).Contains(global, StringComparison.OrdinalIgnoreCase) || (group?.Name ?? "VPN").Contains(global, StringComparison.OrdinalIgnoreCase)) &&
-                (scope is null || scope.Contains(member) || Model.GroupProfileIds(member).Any(scope.Contains)) &&
+                (scope is null || scope.Contains(member) || member is "DIRECT" or "REJECT" || Model.GroupProfileIds(member).Any(scope.Contains)) &&
                 (!Model.FavoritesOnly || Model.IsServerFavorite(member) || Model.ProxyGroups.Any(g => g.Id == member && Model.GroupProfileIds(g.Id).Any(Model.IsServerFavorite)));
             var matches = members.Where(Match).ToArray();
             expander.Visibility = matches.Length == 0 && (global.Length > 0 || Model.FavoritesOnly || scope is not null) ? Visibility.Collapsed : Visibility.Visible;
@@ -143,7 +138,7 @@ public sealed partial class MainWindow
             { try { await Model.ChooseProxyGroupAsync(id); } catch (Exception error) { Model.ReportOperationError(error); } });
             controls.Children.Add(use);
         }
-        var ping = Icon("\uE9D9", "Проверить задержку серверов группы", async () => { if (!_preview) await Model.CheckServerPingsAsync(Model.GroupProfileIds(id)); });
+        var ping = Icon("\uE9D9", "Проверить задержку серверов группы", async () => { if (!_preview) await Model.CheckServerPingsAsync(id is null ? standaloneMembers ?? Model.ScopedProfiles.Select(p => p.Id).ToArray() : Model.GroupProfileIds(id)); });
         controls.Children.Add(ping);
         if (id is not null)
         {
@@ -162,8 +157,6 @@ public sealed partial class MainWindow
                 modes.Items.Add(reset);
             }
             menu.Items.Add(modes);
-            var edit = new MenuFlyoutItem { Text = Group()?.SubscriptionId is null ? "Изменить группу" : "Создать копию группы" };
-            edit.Click += (_, _) => _ = ProxyGroupDialogAsync(Group());menu.Items.Add(edit);
             if (Group()?.SubscriptionId is null)
             {
                 var delete = new MenuFlyoutItem { Text = "Удалить группу" };
@@ -193,6 +186,7 @@ public sealed partial class MainWindow
             badge.Text = group?.Kind switch { ProxyGroupKind.UrlTest => "URL TEST", ProxyGroupKind.Fallback => "FALLBACK", ProxyGroupKind.LoadBalance => "LOAD BALANCE", _ => "SELECTOR" };
             glyph.Glyph = group?.Kind == ProxyGroupKind.Select || group is null ? "\uE8AB" : "\uE945";
             current.Text = standaloneMembers is not null && !standaloneMembers.Contains(Model.CurrentGroupMember(null) ?? "") ? $"Серверов: {standaloneMembers.Length}" : Model.GroupCurrentLabel(id);
+            if (Model.MergeSubscriptions && group?.SubscriptionId is { } origin) current.Text = Model.Subscriptions.FirstOrDefault(s => s.Id == origin)?.Name + " · " + current.Text;
             ToolTipService.SetToolTip(text, title.Text + "\n" + current.Text + (group?.SubscriptionId is { } source ? "\n" + Model.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name : ""));
             if (use is not null) { use.IsEnabled = !_preview && Model.CanConfigure;((FontIcon)use.Content).Glyph = Model.SelectedGroupId == id ? "\uE73E" : "\uE81D"; }
             ping.IsEnabled = !_preview && (!Model.IsPingingServers || id is null);
@@ -277,7 +271,6 @@ public sealed partial class MainWindow
     private void RevealProxyGroup(string id)
     {
         if (!_visibleProxyGroups.TryGetValue(id, out var group)) return;
-        if (Model.ProxyGroups.FirstOrDefault(g => g.Id == id)?.SubscriptionId is null && _ownProxyGroupsSection is not null) _ownProxyGroupsSection.IsExpanded = true;
         group.IsExpanded = true;group.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
     }
     private static string GroupTypeLabel(ProxyGroupKind kind) => kind switch
@@ -285,44 +278,4 @@ public sealed partial class MainWindow
     private static string GroupKindName(ProxyGroupKind kind) => kind switch
     { ProxyGroupKind.Select => "Ручной выбор", ProxyGroupKind.UrlTest => "Автовыбор по задержке", ProxyGroupKind.Fallback => "Резервирование", _ => "Балансировка подключений" };
 
-    private async Task ProxyGroupDialogAsync(ProxyGroup? existing = null, ProxyGroupKind kind = ProxyGroupKind.Select)
-    {
-        if (!Model.CanConfigure) return;
-        var copy = existing?.SubscriptionId is not null;
-        var id = existing is null || copy ? Guid.NewGuid().ToString("N") : existing.Id;
-        var name = new TextBox { Header = "Название", MaxLength = 128, Text = existing?.Name + (copy ? " (копия)" : "") };
-        if (name.Text.Length > 128) name.Text = name.Text[..128];
-        if (existing is null) name.Text = kind == ProxyGroupKind.Select ? "Новая группа" : GroupKindName(kind);
-        var type = new ComboBox { Header = "Политика", ItemsSource = Enum.GetValues<ProxyGroupKind>().Select(GroupKindName).ToArray(), SelectedIndex = (int)(existing?.Kind ?? kind), HorizontalAlignment = HorizontalAlignment.Stretch };
-        var candidates = Model.GroupMembers(copy ? null : existing?.Id);
-        var members = new ListView { ItemsSource = candidates, SelectionMode = ListViewSelectionMode.Multiple, MaxHeight = 260 };
-        foreach (var member in existing?.Members ?? Model.Profiles.Select(p => p.Id).ToArray())
-            if (candidates.FirstOrDefault(c => c.Id == member) is { } choice) members.SelectedItems.Add(choice);
-        var url = new TextBox { Header = "Адрес проверки", Text = existing?.Url ?? "https://www.gstatic.com/generate_204" };
-        var interval = new NumberBox { Header = "Интервал проверки, секунд", Minimum = 10, Maximum = 86400, Value = existing?.IntervalSeconds ?? 300, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var tolerance = new NumberBox { Header = "Допуск переключения, мс", Minimum = 0, Maximum = 10000, Value = existing?.ToleranceMs ?? 50 };
-        var strategy = new ComboBox { Header = "Балансировка", ItemsSource = new[] { "consistent-hashing", "round-robin", "sticky-sessions" }, SelectedItem = existing?.Strategy ?? "consistent-hashing", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var checks = Stack(url, interval, tolerance, strategy);
-        void UpdateType() { checks.Visibility = type.SelectedIndex == 0 ? Visibility.Collapsed : Visibility.Visible;tolerance.Visibility = type.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;strategy.Visibility = type.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed; }
-        type.SelectionChanged += (_, _) => UpdateType();UpdateType();
-        var error = Text("", "InlineError");
-        var body = Stack(name, type, Text("Участники · порядок выбора задаёт приоритет резервирования", "Caption"), members, checks, error);
-        body.MinWidth = 300;body.MaxWidth = 360;
-        var dialog = Dialog(copy ? "Копия группы подписки" : existing is null ? "Новая группа" : "Изменение группы", body);
-        dialog.PrimaryButtonClick += async (_, args) =>
-        {
-            args.Cancel = true;var deferral = args.GetDeferral();dialog.IsPrimaryButtonEnabled = false;
-            try
-            {
-                var selected = members.SelectedItems.Cast<GroupTargetChoice>().Select(m => m.Id).ToArray();
-                var preferred = selected.Contains(existing?.SelectedMemberId ?? "") ? existing!.SelectedMemberId : selected.FirstOrDefault();
-                await Model.SaveProxyGroupAsync(new(id, name.Text.Trim(), (ProxyGroupKind)type.SelectedIndex, selected, SelectedMemberId: preferred,
-                    Url: url.Text.Trim(), IntervalSeconds: (int)interval.Value, ToleranceMs: (int)tolerance.Value, Strategy: strategy.SelectedItem?.ToString() ?? "consistent-hashing"));
-                args.Cancel = false;
-            }
-            catch (Exception failure) { error.Text = failure is InvalidOperationException or InvalidDataException ? failure.Message : "Группа не сохранена. Проверьте параметры."; }
-            finally { dialog.IsPrimaryButtonEnabled = true;deferral.Complete(); }
-        };
-        await dialog.ShowAsync();
-    }
 }

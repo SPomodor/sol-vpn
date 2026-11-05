@@ -49,6 +49,7 @@ public sealed partial class MainWindow
                 var file = await picker.PickSingleFileAsync();
                 if (file is null) return;
                 url.Text = await Infrastructure.SelectedTextFiles.ReadAsync(file.Path, 5 * 1024 * 1024, 5 * 1024 * 1024);
+                if (string.IsNullOrWhiteSpace(name.Text)) name.Text = System.IO.Path.GetFileNameWithoutExtension(file.Path)[..Math.Min(80, System.IO.Path.GetFileNameWithoutExtension(file.Path).Length)];
             }
             catch (Exception) { ShowError("Не удалось открыть файл конфигурации."); }
         }));fields.Width = Math.Clamp(_root.XamlRoot.Size.Width - 96, 240, 420);

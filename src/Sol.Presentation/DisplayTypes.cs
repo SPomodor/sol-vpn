@@ -47,7 +47,8 @@ public sealed class ServerDisplayComparer(IReadOnlySet<string> favorites) : Syst
         return priority!=0?priority:StringComparer.CurrentCultureIgnoreCase.Compare(a.Name,b.Name);
     }
 }
-public sealed record SubscriptionInfo(string Id, string Name, string Url, DateTimeOffset UpdatedAt, int Count, string ExpiryDescription);
+public sealed record SubscriptionInfo(string Id, string Name, string Url, DateTimeOffset UpdatedAt, int Count, string ExpiryDescription)
+{ public override string ToString() => Name; }
 public enum RuleOrigin { User, Subscription, BuiltIn }
 public enum RuleValueKind { Domain, FullDomain, Geosite, Keyword, Ip, Geoip, Process, CustomGeosite }
 public sealed record SiteRule(string Id, string Name, string[] Domains, string Direction, bool Enabled, RuleOrigin Origin = RuleOrigin.User, string[]? Ips = null, string[]? Processes = null);
