@@ -11,6 +11,7 @@ public sealed class RuleRow : INotifyPropertyChanged
     public string Source => "Локальное правило";
     public string Badge { get; init; } = "ПРАВИЛО";
     public string Direction { get; init; } = "PROXY";
+    public bool UseZapret { get; init; }
     private bool _enabled = true;
     public event PropertyChangedEventHandler? PropertyChanged;
     public bool Enabled

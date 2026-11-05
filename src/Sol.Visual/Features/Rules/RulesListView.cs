@@ -41,7 +41,14 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         var badgeLabel = Text(badgeText);badgeLabel.FontSize = 11;badgeLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var badge = new Border { Child = badgeLabel, Style = Style("RuleBadge"), VerticalAlignment = VerticalAlignment.Center };
         var title = Text(rule.Name);title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var titleAndAction = Stack(title, Text(direction, "Caption"));titleAndAction.Spacing = 2;
+        var actionLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        if (rule.UseZapret)
+        {
+            var zapret = new FontIcon { Glyph = "\uE945", FontSize = 12, Style = Style("PingSelectionIcon"), VerticalAlignment = VerticalAlignment.Center };
+            ToolTipService.SetToolTip(zapret, "Использовать также zapret");actionLabel.Children.Add(zapret);
+        }
+        actionLabel.Children.Add(Text(direction, "Caption"));
+        var titleAndAction = Stack(title, actionLabel);titleAndAction.Spacing = 2;
         var label = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         label.ColumnDefinitions.Add(new() { Width = GridLength.Auto });label.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         label.Children.Add(badge);label.Children.Add(titleAndAction);Grid.SetColumn(titleAndAction, 1);ToolTipService.SetToolTip(label, rule.MatchSummary + "\n" + rule.Source);

@@ -222,7 +222,7 @@ public sealed partial class MainWindow
         var kind = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(editor, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип условия")!;
         kind.SelectedItem = kind.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleKindChoice)item.Tag).Kind == RuleValueKind.FullDomain);
         var action = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(editor, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Назначение правила")!;
-        var group = Model.ProxyGroups.First();action.SelectedItem = action.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "group:" + group.Id);
+        var group = Model.ProxyGroups.First();action.SelectedItem = action.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleActionChoice)item.Tag).Value == "group:" + group.Id);
         await CaptureAsync(Path.Combine(directory, "inline-rule-editor.png"), _root);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(480, 840));await Task.Delay(150);
         await CaptureAsync(Path.Combine(directory, "inline-rule-editor-480.png"), _root);
@@ -285,9 +285,21 @@ public sealed partial class MainWindow
         var pending = RuleDialogAsync();await Task.Delay(150);
         var dialog = _activeDialog ?? throw new InvalidOperationException("Rule dialog missing.");
         var target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
-        if (target.Items.Cast<RuleActionChoice>().Any(choice => choice.Label == "AUTO")) throw new InvalidOperationException("Separate AUTO action remains in the editor.");
+        if (target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Any(item => ((RuleActionChoice)item.Tag).Label == "AUTO")) throw new InvalidOperationException("Separate AUTO action remains in the editor.");
         var server = Model.ScopedProfiles.First();
-        target.SelectedItem = target.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "group:" + server.Id);
+        var targets = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().ToArray();
+        var groupCount = Model.ScopedProxyGroups.Length;
+        if (targets.Any(item => ((RuleActionChoice)item.Tag).Value == "vpn" || ((RuleActionChoice)item.Tag).Label.StartsWith("Группа:") || ((RuleActionChoice)item.Tag).Label.StartsWith("Сервер:")))
+            throw new InvalidOperationException("Rule targets still show generic PROXY or type prefixes.");
+        if (targets.Take(groupCount).Any(item => !((RuleActionChoice)item.Tag).Value.StartsWith("group:")) || ((RuleActionChoice)targets[groupCount].Tag).Value != "direct")
+            throw new InvalidOperationException("Rule target groups are not before DIRECT and servers.");
+        foreach (var item in targets)
+        {
+            var choice = (RuleActionChoice)item.Tag;
+            if (item.FontWeight.Weight != (choice.Emphasized ? Microsoft.UI.Text.FontWeights.Bold.Weight : Microsoft.UI.Text.FontWeights.Normal.Weight))
+                throw new InvalidOperationException("Rule target emphasis is incorrect.");
+        }
+        target.SelectedItem = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleActionChoice)item.Tag).Value == "group:" + server.Id);
         var combined = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(dialog, box => box.Content?.ToString() == "Использовать также zapret")!;
         if (combined.Visibility != Visibility.Visible) throw new InvalidOperationException("Combined zapret option missing for a server target.");
         ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(combined)
@@ -301,12 +313,22 @@ public sealed partial class MainWindow
         var persisted = Model.GetEditableRule(row.Id)!;
         if (!persisted.UseZapret || persisted.Direction != "group:" + server.Id || !row.Direction.EndsWith(" / ZAPRET"))
             throw new InvalidOperationException("Combined server rule was not saved/projected.");
+        var yaml = Model.ExportRulesYaml();
+        if (yaml.Contains("GROUP:" + server.Id) || !yaml.Contains(server.Name + "+ZAPRET")) throw new InvalidOperationException("YAML still exposes the internal server ID.");
+        Model.SaveRulesYaml(yaml, yaml, Model.RulesRevision);
+        if (!Model.GetEditableRule(row.Id)!.UseZapret) throw new InvalidOperationException("Readable YAML lost the original rule identity or zapret flag.");
+        Model.Page = "servers";_serversTab = "Серверы";RefreshPage();await Task.Delay(100);
+        var tile = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Border>(_pageHost, surface => surface.Name == "ProxyMemberSurface" && surface.Tag?.ToString()?.EndsWith(":" + server.Id) == true)!;
+        if (!Model.TargetUsesZapret(server.Id) || !VisualElements<Microsoft.UI.Xaml.Controls.FontIcon>(tile).Any(icon => icon.Glyph == "\uE945" && icon.Visibility == Visibility.Visible))
+            throw new InvalidOperationException("Combined server card is missing its zapret indicator.");
+        await CaptureAsync(Path.Combine(directory, "server-zapret-indicator.png"), _root);
+        Model.Page = "rules";RefreshPage();await Task.Delay(100);
         pending = RuleDialogAsync(persisted);await Task.Delay(150);
         dialog = _activeDialog!;
         combined = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(dialog, box => box.Content?.ToString() == "Использовать также zapret")!;
         if (combined.IsChecked != true) throw new InvalidOperationException("Editing lost the combined rule flag.");
         target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
-        target.SelectedItem = target.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "block");
+        target.SelectedItem = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Single(item => ((RuleActionChoice)item.Tag).Value == "block");
         if (combined.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Combined zapret is offered for blocking traffic.");
         dialog.Hide();await pending;
     }

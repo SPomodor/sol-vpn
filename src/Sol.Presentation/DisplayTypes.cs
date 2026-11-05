@@ -87,7 +87,7 @@ public sealed class DiagnosticSnapshot : ObservableCollection<string>
     }
 }
 public sealed record RuleKindChoice(RuleValueKind Kind, string Label, string Hint, string Example) { public override string ToString() => Label; }
-public sealed record RuleActionChoice(string Value, string Label) { public override string ToString() => Label; }
+public sealed record RuleActionChoice(string Value, string Label, bool Emphasized = false) { public override string ToString() => Label; }
 public sealed class RuleConditionDraft
 {
     public static RuleKindChoice[] Choices => [new(RuleValueKind.Domain,"DOMAIN","Сайт и его поддомены.","example.org"),new(RuleValueKind.FullDomain,"DOMAIN FULL","Точное имя сайта.","check.torproject.org"),new(RuleValueKind.Geosite,"GEOSITE","Набор доменов.","youtube"),new(RuleValueKind.CustomGeosite,"СВОЙ GEOSITE","Собственный набор.","my-sites"),new(RuleValueKind.Keyword,"KEYWORD","Слово в домене.","example"),new(RuleValueKind.Ip,"IP / CIDR","IP-адрес или подсеть.","1.1.1.1/32"),new(RuleValueKind.Geoip,"GEOIP","Группа адресов.","ru"),new(RuleValueKind.Process,"PROCESS","Имя приложения.","Discord.exe")];
@@ -99,7 +99,7 @@ public sealed class RuleConditionDraft
 }
 public sealed class RuleEditorModel
 {
-    public RuleActionChoice[] ActionChoices { get; } = [new("vpn","PROXY"),new("direct","Напрямую · DIRECT"),new("zapret","Обход DPI · ZAPRET"),new("block","Блокировать · BLOCK")];
+    public RuleActionChoice[] ActionChoices { get; } = [new("direct","DIRECT",true),new("zapret","ZAPRET",true),new("block","BLOCK",true)];
     public ObservableCollection<RuleConditionDraft> Conditions { get; } = [];
     public RuleActionChoice Action { get; }public string Title { get; }public bool CanReset => false;public string ResetLabel => "Сбросить";public bool HasLegacyConditions => false;
     public RuleEditorModel(SiteRule? existing) { Title=existing==null?"Новое правило":"Редактирование правила";Action=ActionChoices.FirstOrDefault(action=>action.Value==existing?.Direction)??ActionChoices[0];Conditions.Add(new(existing?.Domains.FirstOrDefault())); }

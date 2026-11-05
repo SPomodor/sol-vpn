@@ -27,8 +27,13 @@ public sealed class RuleEditorView : StackPanel
             if (choice.Kind == condition.SelectedKind.Kind) _kind.SelectedItem = item;
         }
         _value = new AutoSuggestBox { Header = compact ? null : "Значение", Text = condition.Value, PlaceholderText = condition.Example, MinWidth = 0, MinHeight = 36 };
-        _action = new ComboBox { Header = compact ? null : "Действие", ItemsSource = targets, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, MinHeight = 36,
-            SelectedItem = targets.FirstOrDefault(a => a.Value == existing?.Direction) ?? targets.First(a => a.Value == draft.Action.Value) };
+        var targetItems = targets.Select(target =>
+        {
+            var item = new ComboBoxItem { Tag = target, Content = target.Label, FontWeight = target.Emphasized ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, target.Label);return item;
+        }).ToArray();
+        _action = new ComboBox { Header = compact ? null : "Действие", ItemsSource = targetItems, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, MinHeight = 36,
+            SelectedItem = targetItems.FirstOrDefault(item => ((RuleActionChoice)item.Tag).Value == existing?.Direction) ?? targetItems.First() };
         _combined = new CheckBox { Content = "Использовать также zapret", IsChecked = existing?.UseZapret == true || existing?.Direction == "vpn-zapret" };
         _error = Text("", "InlineError");_error.Visibility = Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_kind, "Тип условия");
@@ -70,7 +75,8 @@ public sealed class RuleEditorView : StackPanel
         void UpdateAction()
         {
             _error.Visibility = Visibility.Collapsed;
-            var target = (_action.SelectedItem as RuleActionChoice)?.Value ?? "";
+            var target = ((_action.SelectedItem as ComboBoxItem)?.Tag as RuleActionChoice)?.Value ?? "";
+            _action.FontWeight = ((_action.SelectedItem as ComboBoxItem)?.Tag as RuleActionChoice)?.Emphasized == true ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
             _combined.Visibility = target == "vpn" || target.StartsWith("group:", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
             foreach (ComboBoxItem item in _kind.Items)
             {
@@ -86,7 +92,7 @@ public sealed class RuleEditorView : StackPanel
         try
         {
             var kind = ((RuleKindChoice)((ComboBoxItem)_kind.SelectedItem).Tag).Kind;
-            var target = ((RuleActionChoice)_action.SelectedItem).Value;
+            var target = ((RuleActionChoice)((ComboBoxItem)_action.SelectedItem).Tag).Value;
             _save(kind, _value.Text, target, _combined.Visibility == Visibility.Visible && _combined.IsChecked == true);
             _error.Visibility = Visibility.Collapsed;return true;
         }

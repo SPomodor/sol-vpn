@@ -75,9 +75,11 @@ public sealed partial class MainWindow
     }
     private Features.Rules.RuleEditorView CreateRuleEditor(SiteRule? existing, bool compact)
     {
-        var draft = new RuleEditorModel(existing);
-        var actions = draft.ActionChoices.Concat(Model.GroupRuleActions(existing?.Direction)).ToArray();
-        return new(existing, actions, Model.DomainSets.Select(set => set.Name).Order().ToArray(), (kind, value, target, combined) =>
+        var displayed = existing;
+        if (existing?.Direction is "vpn" or "vpn-zapret" && (Model.SelectedGroupId ?? Model.Selected?.Id) is { } active)
+            displayed = existing with { Direction = "group:" + active, UseZapret = existing.UseZapret || existing.Direction == "vpn-zapret" };
+        var actions = Model.RuleTargetChoices(displayed?.Direction);
+        return new(displayed, actions, Model.DomainSets.Select(set => set.Name).Order().ToArray(), (kind, value, target, combined) =>
         {
             if (_preview || !Model.CanEditRules) throw new InvalidOperationException("Правила сейчас недоступны для изменения.");
             if (existing is not null)

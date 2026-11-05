@@ -255,12 +255,19 @@ public sealed partial class ShellViewModel
     private void SyncRules()
     {
         if (_ruleBook is null) return;
+        _zapretRuleTargets.Clear();_defaultTargetUsesZapret = false;
+        foreach (var rule in _ruleBook.State.Rules.Where(r => r.Enabled && r.CombinesZapret))
+        {
+            if (rule.Action == RouteAction.Group && rule.TargetId is { } target) _zapretRuleTargets.Add(target);
+            else if (rule.Action is RouteAction.Proxy or RouteAction.Auto) _defaultTargetUsesZapret = true;
+        }
         Rules.ReplaceAll(_ruleBook.State.Rules.Select(rule => new Sol.Presentation.Rules.RuleRow
         {
             Id = rule.Id, Name = RuleDisplayValue(rule), MatchSummary = rule.Kind + ", " + RuleDisplayValue(rule) + (rule.SubscriptionId is { } source ? " · Подписка: " + (_catalog?.State.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? source) : ""),
             Direction = (rule.Action == RouteAction.Group ? (ProxyGroups.Any(g => g.Id == rule.TargetId) ? "Группа: " : "Сервер: ") + TargetName(rule.TargetId!) : ActionText(rule.Action)) + (rule.CombinesZapret ? " / ZAPRET" : ""),
             Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", RouteKind.Native => rule.Value.Split(',')[0], _ => "НАБОР" },
             Enabled = rule.Enabled,
+            UseZapret = rule.CombinesZapret,
             Toggle = new Command(_ => SafeRuleChange(() => _ruleBook.Toggle(rule.Id))),
             Delete = new Command(_ => SafeRuleChange(() => _ruleBook.Delete(rule.Id))),
             MoveUp = new Command(_ => MoveCoreRule(rule.Id, -1)), MoveDown = new Command(_ => MoveCoreRule(rule.Id, 1))

@@ -165,7 +165,12 @@ public sealed partial class MainWindow
         var name = Text(Model.TargetName(memberId));name.FontSize = 13;name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         name.TextWrapping = TextWrapping.NoWrap;name.TextTrimming = TextTrimming.CharacterEllipsis;
         var detail = Text("", "Caption");detail.FontSize = 11;detail.TextWrapping = TextWrapping.NoWrap;detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        var labels = Stack(name, detail);labels.Spacing = 1;labels.VerticalAlignment = VerticalAlignment.Center;
+        var zapret = new FontIcon { Glyph = "\uE945", FontSize = 12, Style = Style("PingSelectionIcon"), Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+        ToolTipService.SetToolTip(zapret, "Используется включённым правилом с zapret");
+        var title = new Grid { ColumnSpacing = 5 };
+        title.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        title.Children.Add(name);title.Children.Add(zapret);Grid.SetColumn(zapret, 1);
+        var labels = Stack(title, detail);labels.Spacing = 1;labels.VerticalAlignment = VerticalAlignment.Center;
         var content = new Grid();
         content.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var surface = new Border { Name = "ProxyMemberSurface", Tag = (groupId ?? "$root") + ":" + memberId, Child = content };
@@ -216,6 +221,7 @@ public sealed partial class MainWindow
             surface.Style = Style(selected ? "ProxySelectedMemberSurface" : "ProxyMemberSurface");
             if (choose is not null) choose.IsEnabled = !_preview && (!selectable || Model.CanConfigure);
             name.Text = (Model.IsServerFavorite(memberId) ? "★ " : "") + Model.TargetName(memberId);
+            zapret.Visibility = Model.TargetUsesZapret(memberId) ? Visibility.Visible : Visibility.Collapsed;
             detail.Text = child is not null ? GroupTypeLabel(child.Kind) + " · " + Model.GroupCurrentLabel(memberId) : memberId switch { "DIRECT" => "Напрямую", "REJECT" => "Блокировать", _ => Model.ServerProtocol(memberId) };
             var value = Model.GroupMemberPing(memberId);latency.Text = value.EndsWith(" мс", StringComparison.Ordinal) ? value[..^3] : "Ошибка";
             ping.Content = value == "—" ? gauge : latency;

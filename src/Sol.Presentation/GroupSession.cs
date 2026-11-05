@@ -83,12 +83,23 @@ public sealed partial class ShellViewModel
     public string TargetName(string id) => ProxyGroups.FirstOrDefault(g => g.Id == id)?.Name ?? Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
     public RuleActionChoice[] GroupRuleActions(string? existing = null)
     {
-        var choices = ScopedProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, "Группа: " + g.Name))
-            .Concat(ScopedProfiles.Select(p => new RuleActionChoice("group:" + p.Id, "Сервер: " + p.Name))).ToList();
+        var choices = ScopedProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, g.Name, true))
+            .Concat(ScopedProfiles.Select(p => new RuleActionChoice("group:" + p.Id, p.Name))).ToList();
         if (existing?.StartsWith("group:", StringComparison.Ordinal) == true && !choices.Any(c => c.Value == existing))
-            choices.Add(new(existing, "Назначение: " + TargetName(existing[6..])));
+            choices.Add(new(existing, TargetName(existing[6..]), ProxyGroups.Any(g => g.Id == existing[6..])));
         return choices.ToArray();
     }
+    public RuleActionChoice[] RuleTargetChoices(string? existing = null)
+    {
+        var targets = GroupRuleActions(existing);
+        return targets.Where(t => t.Emphasized).OrderBy(t => t.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .Concat(new RuleEditorModel(null).ActionChoices).Concat(targets.Where(t => !t.Emphasized)).ToArray();
+    }
+    private readonly HashSet<string> _zapretRuleTargets = [];
+    private bool _defaultTargetUsesZapret;
+    public bool TargetUsesZapret(string id) => _ruleBook is not null
+        ? _zapretRuleTargets.Contains(id) || _defaultTargetUsesZapret && (SelectedGroupId ?? Selected?.Id) == id
+        : _rules.Values.Any(rule => rule.Enabled && (rule.UseZapret || rule.Direction == "vpn-zapret") && (rule.Direction == "group:" + id || rule.Direction is "vpn" or "vpn-zapret" && (SelectedGroupId ?? Selected?.Id) == id));
     public bool IsNativeRule(string id) => _ruleBook?.State.Rules.Any(r => r.Id == id && r.Kind == Sol.Core.Routing.RouteKind.Native) == true;
     private string RuleDisplayValue(Sol.Core.Routing.RouteRule rule)
     {

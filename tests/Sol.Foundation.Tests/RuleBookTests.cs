@@ -11,7 +11,7 @@ public sealed class RuleBookTests : IDisposable
     {
         var codec = new RuleDocumentCodec();var store = new ProtectedRoutingStore(_directory);var book = new RuleBook(store, codec);
         var namedProxy = new RuleDocumentCodec(() => [new("main", "PROXY", Sol.Core.Profiles.ProxyGroupKind.Select, ["DIRECT"])]);
-        Assert.Equal(RouteAction.Proxy, namedProxy.Parse("rules:\n- DOMAIN-SUFFIX,proxy.example,PROXY+ZAPRET").Single().Action);
+        Assert.Equal(RouteAction.Group, namedProxy.Parse("rules:\n- DOMAIN-SUFFIX,proxy.example,PROXY+ZAPRET").Single().Action);
         RouteRule imported = new("source-rule", RouteKind.Domain, "source.example", RouteAction.Group, TargetId: "sub", SubscriptionId: "source");
         book.ReconcileImportedRules([imported], new HashSet<string> { "source" });
         book.SaveRule(imported with { UseZapret = true });

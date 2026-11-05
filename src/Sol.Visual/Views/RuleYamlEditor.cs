@@ -80,7 +80,7 @@ public sealed partial class MainWindow
             var footer = Stack(_dirty, Actions(_save, validate, reload), _status,
                 Text("Порядок строк задаёт приоритет. Сохранение заменяет локальные правила, включая встроенные. Правила подписки управляются отдельно.", "Caption"),
                 new Expander { Header = "Формат YAML", HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Content = Text("Типы: GEOSITE, DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, GEOIP, IP-CIDR, IP-CIDR6, PROCESS-NAME, PROCESS-PATH, CUSTOM-GEOSITE. Действия: PROXY, имя группы, GROUP:id группы или сервера, DIRECT, REJECT, ZAPRET. Для совместной работы добавьте +ZAPRET к назначению, например PROXY+ZAPRET или GROUP:id+ZAPRET. Старые строки AUTO поддерживаются. Отключённая строка: # - TYPE,значение,действие.", "Caption") });
+                    Content = Text("Типы: GEOSITE, DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, GEOIP, IP-CIDR, IP-CIDR6, PROCESS-NAME, PROCESS-PATH, CUSTOM-GEOSITE. Назначение: название группы или сервера, DIRECT, REJECT, ZAPRET. Совместная работа: имя+ZAPRET, например SUB+ZAPRET. При совпадении названий указывается источник в квадратных скобках. Старые строки AUTO и GROUP:id поддерживаются. Отключённая строка: # - TYPE,значение,действие.", "Caption") });
             Root.Children.Add(heading);Root.Children.Add(files);Root.Children.Add(Editor);Root.Children.Add(footer);
             Grid.SetRow(files, 1);Grid.SetRow(Editor, 2);Grid.SetRow(footer, 3);
             _surface = new Border { Child = Root, Style = Style("EditorWindowSurface") };
