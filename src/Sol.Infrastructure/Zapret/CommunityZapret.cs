@@ -1,9 +1,25 @@
 using System.Text.Json;
+using Sol.Infrastructure.Settings;
 namespace Sol.Infrastructure.Zapret;
 
 public sealed record CommunityProfile(string Id, string Name, string Source, string Description, string[] Arguments);
-public sealed class CommunityZapret(string dataDirectory)
+public sealed class CommunityZapret
 {
+    private readonly string dataDirectory;
+    private readonly ProtectedJsonStore<CatalogVisibility> _visibility;
+    private StoredDocument<CatalogVisibility> _visibilityState;
+    private sealed record CatalogVisibility(bool IncludeBundled = true, bool ClearPending = false);
+    public CommunityZapret(string dataDirectory)
+    {
+        this.dataDirectory = dataDirectory;
+        _visibility = new(dataDirectory, "catalog-visibility", "SOL.zapret.catalog.v1", () => new(), _ => { });
+        _visibilityState = _visibility.Load();
+    }
+    public bool IncludeBundled => _visibilityState.Value.IncludeBundled && !ClearPending;
+    internal bool ClearPending => _visibilityState.Value.ClearPending;
+    internal void BeginClear() => _visibilityState = _visibility.Save(new(false, true), _visibilityState.Revision);
+    internal void CompleteClear() => _visibilityState = _visibility.Save(new(false, false), _visibilityState.Revision);
+    internal void RestoreBundled() => _visibilityState = _visibility.Save(new(), _visibilityState.Revision);
     public string NoobPath => Path.Combine(dataDirectory, "community-catalog.json");
     public string AsterlikePath => Path.Combine(dataDirectory, "asterlike-catalog.json");
     public string GeneratedPath => Path.Combine(dataDirectory, "generated-catalog.json");
@@ -12,9 +28,9 @@ public sealed class CommunityZapret(string dataDirectory)
     public string HostListDirectory => Path.Combine(dataDirectory, "rule-hostlists");
     internal static readonly CommunityProfile[] EmbeddedProfiles = Load();
     private static readonly Lazy<CommunityProfile[]> SnapshotProfiles = new(LoadSnapshots);
-    public IEnumerable<CommunityProfile> Profiles => EmbeddedProfiles
+    public IEnumerable<CommunityProfile> Profiles => ClearPending ? [] : (IncludeBundled ? EmbeddedProfiles : [])
         .Concat(FlowsealCatalog.Read(FlowsealPath, FlowsealAssets))
-        .Concat(SnapshotProfiles.Value)
+        .Concat(IncludeBundled ? SnapshotProfiles.Value : [])
         .Concat(OnlineZapretCatalog.Read(AsterlikePath).Profiles)
         .Concat(OnlineZapretCatalog.Read(NoobPath).Profiles)
         .Concat(OnlineZapretCatalog.Read(GeneratedPath).Profiles)

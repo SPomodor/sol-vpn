@@ -42,7 +42,7 @@ public sealed partial class ShellViewModel
                 if (RequestElevation is not null && await RequestElevation("zapret")) return;
                 await service.StartAsync(BuildZapretRequest(), _lifetime.Token);
             }
-        }), ReportError, () => !IsBusy && !IsAutoRunning);
+        }), ReportError, () => !IsBusy && !IsAutoRunning && (service.Snapshot.Running || Presets.Count > 0));
         FavoriteZapretCommand = Command.FromAsync(value =>
         {
             if (value is not string id) return Task.CompletedTask;
@@ -65,10 +65,22 @@ public sealed partial class ShellViewModel
         service.CatalogChanged += CatalogChanged;
         _liveCleanup.Add(() => { service.Changed -= StateChanged;service.Log -= Log;service.CatalogChanged -= CatalogChanged; });
         LoadFlowsealCatalogCommand = CatalogCommand("flowseal");LoadAsterlikeCatalogCommand = CatalogCommand("asterlike");LoadNoobCatalogCommand = CatalogCommand("noob");
-        ClearZapretCatalogCommand = Command.FromAsync(_ =>
-        { service.ClearCatalogs();RefreshPresets();Notice("Загруженные каталоги удалены. Встроенные и собственные стратегии сохранены.");return Task.CompletedTask; }, ReportError, () => !ZapretEnabled && !IsAutoRunning && CatalogSourceProgress is null);
+        ClearZapretCatalogCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
+        {
+            save(preferences() with { AutoUpdateFlowsealCatalog = false, AutoUpdateAsterlikeCatalog = false, AutoUpdateNoobCatalog = false, ZapretFavorites = "", ZapretPresetId = "none" });
+            _syncZapret = true;
+            try { AutoUpdateFlowsealCatalog = AutoUpdateAsterlikeCatalog = AutoUpdateNoobCatalog = false; }
+            finally { _syncZapret = false; }
+            if (service.Snapshot.Running) await service.StopAsync();
+            _strategyFavorites.Clear();_strategyResults = [];Scores.Clear();AutoBestLabel = "";AutoStatus = "Стратегии очищены";ZapretProbeRows.Clear();ZapretProbeResult = "Проверки не запускались";
+            await service.ClearAllStrategiesAsync(_lifetime.Token);
+            RefreshPresets("none");
+            FlowsealSourceStatus = AsterlikeSourceStatus = NoobSourceStatus = "Каталог очищен";
+            Notice("Все стратегии очищены, включая локальные и созданные вручную. Автообновление каталогов выключено.");
+        }), ReportError, () => !IsBusy && !IsAutoRunning && CatalogSourceProgress is null);
         RestoreZapretCatalogCommand = Command.FromAsync(_ =>
-        { RefreshPresets();Notice("Встроенные и сохранённые стратегии перечитаны.");return Task.CompletedTask; }, ReportError);
+        { service.RestoreBundledStrategies();RefreshPresets();Notice("Встроенные стратегии восстановлены. Удалённые пользовательские стратегии не возвращаются.");return Task.CompletedTask; }, ReportError,
+            () => !IsBusy && !IsAutoRunning && CatalogSourceProgress is null);
         ZapretProbeCommand = Command.FromAsync(async _ =>
         {
             ZapretProbeResult = "Проверяем TLS и HTTPS…";ZapretProbeRows.Clear();
@@ -147,7 +159,7 @@ public sealed partial class ShellViewModel
         try
         {
             Presets.ReplaceAll(_zapretService!.Presets.Select(p => new ZapretPreset(p.Id, p.DisplayName, p.Source, p.Description)));
-            SelectedZapretPreset = Presets.FirstOrDefault(p => p.Id == id) ?? Presets.First();
+            SelectedZapretPreset = Presets.FirstOrDefault(p => p.Id == id) ?? Presets.FirstOrDefault() ?? new("none", "Стратегия не выбрана", "");
             UpdateStrategyText();ZapretOnlineStatus = $"Доступно стратегий: {Presets.Count}";
         }
         finally { _syncZapret = false; }
@@ -156,6 +168,7 @@ public sealed partial class ShellViewModel
     }
     private void UpdateStrategyText()
     {
+        if (Presets.Count == 0) { StrategyText = "";CanEditStrategyArguments = false;ZapretTimestampHint = "Стратегия не выбрана.";Changed(nameof(CanEditStrategyArguments));return; }
         var timestamps = _zapretService!.Presets.FirstOrDefault(p => p.Id == SelectedZapretPreset.Id)?.RequiresTcpTimestamps == true;
         ZapretTimestampHint = timestamps ? "На время работы стратегии SOL включает TCP timestamps и сохраняет исходное состояние для восстановления." : "Стратегия не требует изменения TCP timestamps.";
         try { StrategyText = string.Join('\n', _zapretService!.GetArguments(SelectedZapretPreset.Id));CanEditStrategyArguments = true; }

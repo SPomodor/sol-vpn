@@ -130,7 +130,7 @@ public sealed partial class ShellViewModel : Observable, IDisposable
         DeleteSubscriptionCommand = new(value => { if(value is SubscriptionInfo sub) { Subscriptions.Remove(sub);foreach(var server in Profiles.Where(server=>server.SubscriptionId==sub.Id).ToArray())Profiles.Remove(server); } });
         AutoCheckCommand = new(_ => _ = SimulateAuto());StopAutoCommand = new(_ => IsAutoRunning = false);
         GenerateStrategyCommand = new(_ => _ = SimulateAuto());ApplyAutoBestCommand = new(_ => SelectedZapretPreset = Presets[1]);
-        ClearZapretCatalogCommand = new(_ => Presets.Clear());RestoreZapretCatalogCommand = new(_ => { if(Presets.Count==0)SeedPresets(); });
+        ClearZapretCatalogCommand = new(_ => { Presets.Clear();_preset=null;_strategyFavorites.Clear();Scores.Clear();_strategyResults=[];AutoBestLabel="";StrategyText="";CanEditStrategyArguments=false;Changed(null); });RestoreZapretCatalogCommand = new(_ => { if(Presets.Count==0)SeedPresets();Changed(null); });
         LoadFlowsealCatalogCommand = new(_ => _ = SimulateSource("flowseal"));LoadAsterlikeCatalogCommand = new(_ => _ = SimulateSource("asterlike"));LoadNoobCatalogCommand = new(_ => _ = SimulateSource("noob"));
         RefreshCommand = new(_ => Notice("Демонстрационные подписки обновлены"));
         RecoverCommand = new(_ => { Connected = ZapretEnabled = TelegramProxyRunning = false;Notice("Демонстрационное состояние сброшено"); });

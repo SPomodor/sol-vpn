@@ -24,7 +24,8 @@ public interface IZapretService : IAsyncDisposable
     Task StopAsync();
     Task RecoverAsync();
     Task<CatalogUpdate> UpdateCatalogAsync(string source, CancellationToken token);
-    void ClearCatalogs();
+    Task ClearAllStrategiesAsync(CancellationToken token);
+    void RestoreBundledStrategies();
     string SaveArguments(string id, string arguments);
     string Compose(string discordId, string youtubeId);
     bool CanCompose(string id);

@@ -144,6 +144,28 @@ public sealed class PresentationTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_directory, "zapret", "runtime")));
     }
 
+    [Fact]
+    public async Task FullStrategyClearResetsSelectionFavoritesResultsAndAutomaticCatalogUpdates()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var preferences = new Sol.Core.Settings.UserPreferences { AutoUpdateFlowsealCatalog = true, AutoUpdateAsterlikeCatalog = true, AutoUpdateNoobCatalog = true };
+        using var geo = new Sol.Infrastructure.Geo.GeoDataCatalog(Path.Combine(_directory, "geo"));
+        await using var service = new Sol.Infrastructure.Zapret.ZapretService("not-used", Path.Combine(_directory, "zapret"), geo, () => false);
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { }, () => preferences, value => preferences = value, zapret: service);
+        model.SaveStrategyArguments(model.StrategyText);var generated = model.SelectedZapretPreset.Id;
+        model.FavoriteZapretCommand.Execute(generated);await model.FavoriteZapretCommand.Execution;
+        model.Scores.Add(new(generated, "Old result", "Old"));
+        model.ClearZapretCatalogCommand.Execute(null);await model.ClearZapretCatalogCommand.Execution;
+        Assert.Empty(model.Presets);Assert.Empty(service.Presets);Assert.Empty(model.Scores);Assert.Empty(model.ZapretFavoriteIds);
+        Assert.Equal("none", model.SelectedZapretPreset.Id);Assert.Equal("none", preferences.ZapretPresetId);Assert.Equal("", preferences.ZapretFavorites);
+        Assert.False(preferences.AutoUpdateFlowsealCatalog);Assert.False(preferences.AutoUpdateAsterlikeCatalog);Assert.False(preferences.AutoUpdateNoobCatalog);
+        Assert.False(model.ZapretCommand.CanExecute(null));Assert.False(model.CanEditStrategyArguments);
+        model.RestoreZapretCatalogCommand.Execute(null);await model.RestoreZapretCatalogCommand.Execution;
+        Assert.True(model.Presets.Count > 60);Assert.DoesNotContain(model.Presets, p => p.Id == generated);
+        Assert.False(Directory.Exists(Path.Combine(_directory, "zapret", "runtime")));
+    }
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true); }
 
     [Fact]

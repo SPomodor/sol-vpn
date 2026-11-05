@@ -1,7 +1,7 @@
 namespace Sol.Infrastructure.Zapret;
 public sealed class ZapretPresets(CommunityZapret community)
 {
-    public IReadOnlyList<ZapretPreset> All => Array.AsReadOnly<ZapretPreset>(community.Presets.Concat(new ZapretPreset[] {
+    public IReadOnlyList<ZapretPreset> All => Array.AsReadOnly<ZapretPreset>(community.Presets.Concat(community.IncludeBundled ? new ZapretPreset[] {
         new("balanced", "YouTube + Discord", "Fake + disorder. Отдельная TLS-стратегия для YouTube из официального примера."),
         new("split", "Split", "Разделение TLS-запроса без fake. Альтернатива, если основной пресет не помогает."),
         new("split-2", "Split · позиция 2", "Простое разделение после второго байта, без fake."),
@@ -17,7 +17,7 @@ public sealed class ZapretPresets(CommunityZapret community)
         new("overlap", "Split · overlap 681", "Перекрытие TCP sequence данными встроенного fake TLS. Экспериментально."),
         new("fake-autottl", "Fake + Split · auto TTL", "Fake с автоматическим TTL, затем разделение TLS. Зависит от маршрута."),
         new("legacy", "Исходный TLS", "TCP-стратегия из SOL 0.2. Для сравнения и возврата к прежнему поведению.")
-    }).ToArray());
+    } : []).ToArray());
     public ZapretPreset Get(string id) => All.FirstOrDefault(p => p.Id == id)
         ?? throw new InvalidOperationException("Неизвестный пресет zapret2.");
 

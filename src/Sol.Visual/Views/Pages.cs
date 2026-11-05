@@ -183,11 +183,21 @@ public sealed partial class MainWindow
         return Page("Обход DPI", "Стратегии zapret2 работают независимо от VPN", toggle, tabs,
             Input("Поиск стратегий", () => Model.ZapretSearch, v => Model.ZapretSearch = v),
             Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), Command("Проверить", Model.ZapretProbeCommand),
-                Button("Очистить каталоги", async () => { if (await ConfirmAsync("Удалить загруженные каталоги?", "Встроенные и собственные стратегии сохранятся. Для возврата загруженных вариантов потребуется повторная загрузка источника.")) Model.ClearZapretCatalogCommand.Execute(null); }), Command("Перечитать", Model.RestoreZapretCatalogCommand)),
+                ClearStrategiesButton(), Command("Вернуть встроенные", Model.RestoreZapretCatalogCommand)),
             LiveCollection(Model.ZapretPresetsView, () => $"Показано: {Model.ZapretPresetsView.Count} из {Model.Presets.Count} · {Model.ZapretSettingsStatus}", "Caption"), list,
-            LiveCollection(Model.ZapretPresetsView, () => Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
+            LiveCollection(Model.ZapretPresetsView, () => Model.Presets.Count == 0 ? "Список стратегий пуст. Загрузите каталог или верните встроенные." : Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
             new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) },
             Live(() => Model.ZapretProbeResult, "Caption"), Text("QUIC и голос Discord доступны во вкладке «Источники и настройки».", "Caption"));
+    }
+    private Button ClearStrategiesButton()
+    {
+        var button = Button("Очистить все стратегии", async () =>
+        {
+            if (await ConfirmAsync("Очистить все стратегии?", "Будут удалены загруженные каталоги, локальные копии и созданные комбо. Встроенные стратегии исчезнут из списка. Работающий обход DPI остановится, автообновление каталогов выключится. Встроенные можно вернуть отдельной кнопкой."))
+                Model.ClearZapretCatalogCommand.Execute(null);
+        });
+        Watch(() => button.IsEnabled = !_preview && Model.ClearZapretCatalogCommand.CanExecute(null));
+        return button;
     }
     private FrameworkElement ProbeResults() => List(Model.ZapretProbeRows, o =>
     {

@@ -93,9 +93,10 @@ public sealed partial class MainWindow
                 _activeDialog.Hide();await ruleDialog;
             }
             await VerifySubscriptionDeletionAsync(importedGroup.Id, directory);
+            await VerifyFullStrategyClearAsync(directory);
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button, rule group-target dialog and actual subscription deletion confirmation with dependent copied group verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -222,5 +223,33 @@ public sealed partial class MainWindow
         for (var i = 0; i < 100 && (Model.IsBusy || Model.Subscriptions.Any(s => s.Id == source.Id)); i++) await Task.Delay(20);
         if (Model.Subscriptions.Any(s => s.Id == source.Id) || !Model.ProxyGroups.Single(g => g.Id == "qa-delete-copy").Members.SequenceEqual(new[] { "REJECT" }))
             throw new InvalidOperationException("Confirmed subscription deletion failed to preserve and repair its copied group.");
+    }
+
+    private async Task VerifyFullStrategyClearAsync(string directory)
+    {
+        var count = Model.Presets.Count;
+        if (!Model.Presets.Any(p => p.Id.StartsWith("generated.sol."))) throw new InvalidOperationException("QA local strategy missing before clear.");
+        Model.Page = "zapret";_dpiTab = "Стратегии";RefreshPage();await Task.Delay(100);
+        async Task Invoke(Microsoft.UI.Xaml.Controls.Button button)
+        {
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button)
+                .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();await Task.Delay(100);
+        }
+        Microsoft.UI.Xaml.Controls.Button ClearButton() => Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_pageHost, b => b.Content?.ToString() == "Очистить все стратегии")!;
+        await Invoke(ClearButton());
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_activeDialog!, b => b.Name == "CloseButton")!);
+        if (Model.Presets.Count != count) throw new InvalidOperationException("Cancelling strategy clear removed data.");
+        await Invoke(ClearButton());
+        await CaptureAsync(Path.Combine(directory, "strategy-clear-confirm.png"), _activeDialog);
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_activeDialog!, b => b.Name == "PrimaryButton")!);
+        for (var i = 0; i < 100 && (Model.IsBusy || Model.Presets.Count > 0); i++) await Task.Delay(20);
+        if (Model.Presets.Count > 0 || Model.ZapretCommand.CanExecute(null) || Model.SelectedZapretPreset.Id != "none")
+            throw new InvalidOperationException("Full strategy clear left entries or a runnable stale selection.");
+        await CaptureAsync(Path.Combine(directory, "strategies-cleared.png"), _root);
+        await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(_pageHost, b => b.Content?.ToString() == "Вернуть встроенные")!);
+        await Model.RestoreZapretCatalogCommand.Execution;
+        if (Model.Presets.Count == 0 || Model.Presets.Any(p => p.Id.StartsWith("generated.sol.")))
+            throw new InvalidOperationException("Explicit restore revived deleted local strategies or missed bundled ones.");
+        await CaptureAsync(Path.Combine(directory, "strategies-restored.png"), _root);
     }
 }

@@ -21,6 +21,7 @@ public sealed class ZapretService : IZapretService
     private readonly TcpTimestamps _timestamps;
     private IDisposable? _sessionLease;
     private readonly string _dataDirectory;
+    private int _catalogGeneration;
     public bool NeedsRecovery => _timestamps.NeedsRecovery;
     public ZapretSnapshot Snapshot { get; private set; } = new();
     public event Action<ZapretSnapshot>? Changed;
@@ -172,13 +173,16 @@ public sealed class ZapretService : IZapretService
         return request.Options with { RuleHostList = ZapretRuleTargets.Canonical(explicitHosts), MixedHostList = ZapretRuleTargets.Canonical(mixedHosts) };
     }
 
-    public async Task<CatalogUpdate> UpdateCatalogAsync(string source, CancellationToken token)
+    public Task<CatalogUpdate> UpdateCatalogAsync(string source, CancellationToken token) => UpdateCatalogAsync(source, token, null);
+    private async Task<CatalogUpdate> UpdateCatalogAsync(string source, CancellationToken token, int? generation)
     {
         await _operations.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (generation is { } expected && expected != Volatile.Read(ref _catalogGeneration)) throw new InvalidOperationException("Автообновление отменено после очистки стратегий.");
             if (Snapshot.Running) throw new InvalidOperationException("Перед обновлением каталога выключите zapret2.");
+            CompletePendingCatalogClear();
             if (source == "flowseal")
             {
                 var result = await FlowsealCatalog.UpdateAsync(_http, _community.FlowsealPath, _community.FlowsealAssets, token).ConfigureAwait(false);
@@ -195,11 +199,31 @@ public sealed class ZapretService : IZapretService
         }
         finally { _operations.Release(); }
     }
-    public void ClearCatalogs()
+    public async Task ClearAllStrategiesAsync(CancellationToken token)
     {
-        if (Snapshot.Running || !_operations.Wait(0)) throw new InvalidOperationException("Сначала завершите операцию zapret2.");
-        try { foreach (var path in new[] { _community.FlowsealPath, _community.AsterlikePath, _community.NoobPath }) if (File.Exists(path)) File.Delete(path); }
+        await _operations.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (Snapshot.Running) throw new InvalidOperationException("Сначала выключите zapret2.");
+            // The durable marker hides every source even if deletion is interrupted.
+            _community.BeginClear();Interlocked.Increment(ref _catalogGeneration);CompletePendingCatalogClear();
+        }
+        finally { _operations.Release();CatalogChanged?.Invoke(); }
+    }
+    private void CompletePendingCatalogClear()
+    {
+        if (!_community.ClearPending) return;
+        foreach (var path in new[] { _community.FlowsealPath, _community.AsterlikePath, _community.NoobPath, _community.GeneratedPath })
+            if (File.Exists(path)) File.Delete(path);
+        _community.CompleteClear();
+    }
+    public void RestoreBundledStrategies()
+    {
+        if (!_operations.Wait(0)) throw new InvalidOperationException("Сначала завершите операцию zapret2.");
+        try { ObjectDisposedException.ThrowIf(_disposed, this);CompletePendingCatalogClear();_community.RestoreBundled(); }
         finally { _operations.Release(); }
+        CatalogChanged?.Invoke();
     }
     public string SaveArguments(string id, string arguments)
     {
@@ -222,20 +246,23 @@ public sealed class ZapretService : IZapretService
 
     public async Task RefreshDueCatalogsAsync(Sol.Core.Settings.UserPreferences settings, CancellationToken token)
     {
+        var generation = Volatile.Read(ref _catalogGeneration);
         if (Snapshot.Running) return;
         foreach (var (source, enabled, path) in new[] { ("flowseal", settings.AutoUpdateFlowsealCatalog, _community.FlowsealPath),
             ("asterlike", settings.AutoUpdateAsterlikeCatalog, _community.AsterlikePath), ("noob", settings.AutoUpdateNoobCatalog, _community.NoobPath) })
         {
+            if (generation != Volatile.Read(ref _catalogGeneration)) return;
             if (!enabled || (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < TimeSpan.FromDays(1)) ||
                 (_catalogRetry.TryGetValue(source, out var retry) && retry > DateTimeOffset.UtcNow)) continue;
             try
             {
-                var result = await UpdateCatalogAsync(source, token).ConfigureAwait(false);
+                var result = await UpdateCatalogAsync(source, token, generation).ConfigureAwait(false);
                 _catalogRetry.Remove(source);Log?.Invoke($"Каталог {source} обновлён автоматически: {result.Accepted} стратегий.");
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or JsonException or ArgumentException)
             {
+                if (generation != Volatile.Read(ref _catalogGeneration)) return;
                 _catalogRetry[source] = DateTimeOffset.UtcNow.AddHours(1);
                 Log?.Invoke($"Каталог {source} не обновлён; сохранённая версия доступна. Повтор через час.");
             }
