@@ -55,6 +55,15 @@ public sealed partial class MainWindow
             Model.SaveStrategyArguments(Model.StrategyText);
             if (!Model.SelectedZapretPreset.Id.StartsWith("generated.sol.")) throw new InvalidOperationException("Edited strategy was not saved as an independent copy.");
             if (_foundation.Model.Preferences.ZapretPresetId != Model.SelectedZapretPreset.Id) throw new InvalidOperationException("Selected strategy was not persisted.");
+            await Model.ImportAsync("proxies:\n- {name: Group first, type: socks5, server: 127.0.0.1, port: 10001}\n- {name: Group second, type: socks5, server: 127.0.0.1, port: 10002}\nproxy-groups:\n- {name: Imported selection, type: select, proxies: [Group first, Group second]}\nrules:\n- DOMAIN-SUFFIX,policy.example,Imported selection\n- MATCH,DIRECT", "QA configuration");
+            await Task.Delay(100);
+            if (Model.ProxyGroups.Count != 1 || Model.Rules.Count != 3) throw new InvalidOperationException("Imported policy was not projected into groups and rules.");
+            var importedGroup = Model.ProxyGroups[0];
+            await Model.ChooseGroupMemberAsync(importedGroup.Id, importedGroup.Members[1]);
+            await Model.ChooseProxyGroupAsync(importedGroup.Id);
+            if (Model.SelectedGroupId != importedGroup.Id || !Model.SelectedName.Contains(importedGroup.Name)) throw new InvalidOperationException("Group selection was not persisted/projected.");
+            await Model.SaveProxyGroupAsync(new("qa-auto", "Автовыбор · QA", Sol.Core.Profiles.ProxyGroupKind.UrlTest, Model.Profiles.Select(p => p.Id).ToArray()));
+            await VerifyGroupDialogAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -63,10 +72,18 @@ public sealed partial class MainWindow
                     Model.Page = page;RefreshPage();
                     await CaptureAsync(Path.Combine(directory, $"{theme}-{page}.png"), _root);
                 }
+                Model.Page = "servers";_serversTab = "Группы";RefreshPage();
+                await CaptureAsync(Path.Combine(directory, $"{theme}-groups.png"), _root);
+                _serversTab = "Серверы";
+                var ruleDialog = RuleDialogAsync(Model.GetEditableRule(Model.Rules.First(r => r.Direction.StartsWith("Группа:")).Id));
+                await Task.Delay(200);
+                if (_activeDialog is not { IsLoaded: true }) throw new InvalidOperationException("Group target rule dialog was not shown.");
+                await CaptureAsync(Path.Combine(directory, $"{theme}-rule-group-dialog.png"), _activeDialog);
+                _activeDialog.Hide();await ruleDialog;
             }
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: live UI uses isolated protected storage; local import, favorites, rules, disabled YAML roundtrip, custom domains, bundled zapret catalogs, strategy favorite and independent argument copy/selection persistence verified; 8 pages in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, group/member selection, group creation through the actual dialog Save button and rule group-target dialog verified. Eight pages and groups in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -84,5 +101,24 @@ public sealed partial class MainWindow
         release.SetResult();await command.Execution;
         if (!toggle.IsEnabled || !toggle.IsOn) throw new InvalidOperationException("Async toggle did not reactivate after its command without navigating.");
         _pageHost.Content = previous;
+    }
+
+    private async Task VerifyGroupDialogAsync(string directory)
+    {
+        var count = Model.ProxyGroups.Count;
+        var pending = ProxyGroupDialogAsync(kind: Sol.Core.Profiles.ProxyGroupKind.Fallback);
+        await Task.Delay(200);
+        if (_activeDialog is not { IsLoaded: true } dialog) throw new InvalidOperationException("Group editor was not shown.");
+        var name = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBox>(dialog, box => box.Header?.ToString() == "Название")
+            ?? throw new InvalidOperationException("Group name field missing.");
+        name.Text = "Резервная группа · QA";
+        await CaptureAsync(Path.Combine(directory, "group-editor.png"), dialog);
+        var primary = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(dialog, button => button.Name == "PrimaryButton")
+            ?? throw new InvalidOperationException("Group save button missing.");
+        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(primary);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+        await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        if (Model.ProxyGroups.Count != count + 1 || !Model.ProxyGroups.Any(g => g.Name == name.Text && g.Members.Length == Model.Profiles.Count))
+            throw new InvalidOperationException("Group dialog did not persist its selected members.");
     }
 }

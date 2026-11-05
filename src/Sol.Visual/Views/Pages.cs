@@ -91,7 +91,8 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Servers()
     {
-        var tabs = Tabs(["Серверы", "Подписки"], _serversTab, tab => { _serversTab = tab;RefreshPage(); });
+        var tabs = Tabs(["Серверы", "Подписки", "Группы"], _serversTab, tab => { _serversTab = tab;RefreshPage(); });
+        if (_serversTab == "Группы") return GroupsView(tabs);
         if (_serversTab == "Подписки")
         {
             var list = List(Model.Subscriptions, o =>

@@ -39,7 +39,7 @@ public sealed partial class ShellViewModel
         _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
         _startBackground = startBackground;
         _geo = geo;_domains = domains;
-        void CatalogChanged() => Dispatch(SyncCatalog);
+        void CatalogChanged() => Dispatch(() => { SyncCatalog();ReconcileImportedRules();RequestRulesApply(); });
         void RulesChanged() => Dispatch(() => { SyncRules();RequestRulesApply(); });
         void ConnectionChanged(ConnectionSnapshot state) => Dispatch(() => SyncConnection(state));
         catalog.Changed += CatalogChanged;rules.Changed += RulesChanged;connection.Changed += ConnectionChanged;
@@ -58,14 +58,28 @@ public sealed partial class ShellViewModel
         ChooseCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             if (value is not ServerProfile profile) return;
+            var previousProfile = catalog.State.SelectedId;var previousGroup = catalog.State.SelectedGroupId;
             await catalog.SelectAsync(profile.Id, _lifetime.Token);
-            if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token);
+            try { if (Connected) await connection.SwitchAsync(BuildRequest(), _lifetime.Token); }
+            catch
+            {
+                if (previousGroup is not null) await catalog.SelectGroupAsync(previousGroup, _lifetime.Token);
+                else if (previousProfile is not null) await catalog.SelectAsync(previousProfile, _lifetime.Token);
+                throw;
+            }
         }), ReportError, () => CanConfigure);
         FavoriteCommand = Command.FromAsync(value => value is ServerProfile profile ? catalog.ToggleFavoriteAsync(profile.Id, _lifetime.Token) : Task.CompletedTask, ReportError);
         DeleteSubscriptionCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             if (value is not SubscriptionInfo subscription) return;
-            if (Connected && catalog.State.Profiles.Any(p => p.SubscriptionId == subscription.Id && p.Id == connection.Snapshot.ActiveProfileId))
+            var targets = catalog.State.Profiles.Where(p => p.SubscriptionId == subscription.Id).Select(p => p.Id)
+                .Concat(catalog.State.Groups.Where(g => g.SubscriptionId == subscription.Id).Select(g => g.Id)).ToHashSet();
+            var providerNames = catalog.State.RuleProviders.Where(p => p.SubscriptionId == subscription.Id).Select(p => p.EngineName).ToArray();
+            if (rules.State.Rules.Any(r => r.SubscriptionId != subscription.Id && (r.TargetId is not null && targets.Contains(r.TargetId) ||
+                r.Kind == RouteKind.Native && providerNames.Any(name => r.Value.Contains(name, StringComparison.Ordinal)))))
+                throw new InvalidOperationException("Другие правила используют группы или наборы этой подписки. Сначала измените эти правила.");
+            if (Connected && (catalog.State.Profiles.Any(p => p.SubscriptionId == subscription.Id && p.Id == connection.Snapshot.ActiveProfileId) ||
+                catalog.State.Groups.Any(g => g.SubscriptionId == subscription.Id && g.Id == connection.Snapshot.ActiveProfileId)))
                 throw new InvalidOperationException("Сначала отключите VPN или выберите сервер другой подписки.");
             await catalog.DeleteAsync(subscription.Id, _lifetime.Token);
         }), ReportError, () => CanConfigure);
@@ -152,7 +166,7 @@ public sealed partial class ShellViewModel
         AutoStatus = "Подбор не запущен";AutoBestLabel = "";ZapretProbeResult = "Проверки не запускались";
         TelegramChatResult = TelegramMediaResult = "Проверка не запускалась";
         if (zapret is not null && preferences is not null && savePreferences is not null) AttachZapret(zapret, preferences, savePreferences);
-        SyncCatalog();SyncRules();Changed(null);
+        SyncCatalog();ReconcileImportedRules();SyncRules();Changed(null);
     }
 
     public void SetStartupError(string message) { VpnHasError = true;Message = message;Status = "Требуется восстановление данных";Changed(null); }
@@ -160,7 +174,7 @@ public sealed partial class ShellViewModel
     {
         if (_catalog is null) throw new InvalidOperationException("Каталог не загружен.");
         var count = await _catalog.ImportAsync(input, name, id, _lifetime.Token);
-        SyncCatalog();
+        SyncCatalog();ReconcileImportedRules(fail: true);SyncRules();
         Notice(id is null ? $"Импортировано серверов: {count}" : $"Подписка обновлена: {count} серверов");
     }
     private async Task CheckLivePingsAsync()
@@ -199,14 +213,16 @@ public sealed partial class ShellViewModel
     }
     private ConnectionRequest BuildRequest()
     {
+        ReconcileImportedRules(fail: true);
         var catalog = _catalog ?? throw new InvalidOperationException("Каталог не загружен.");
         var selected = catalog.State.SelectedId ?? throw new InvalidOperationException("Выберите сервер.");
         return new(catalog.State.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
-            ZapretEnabled, _ruleBook!.State.Rules, _ruleBook.State.DomainSets);
+            ZapretEnabled, _ruleBook!.State.Rules, _ruleBook.State.DomainSets, catalog.State.Groups, catalog.State.SelectedGroupId, catalog.State.RuleProviders);
     }
     private void SyncCatalog()
     {
         if (_catalog is null) return;
+        ProxyGroups.ReplaceAll(_catalog.State.Groups);
         Profiles.ReplaceAll(_catalog.State.Profiles.Select(p => new ServerProfile(p.Id, p.SubscriptionId, p.Name)));
         Subscriptions.ReplaceAll(_catalog.State.Subscriptions.Select(s => new SubscriptionInfo(s.Id, s.Name, s.Url, s.UpdatedAt,
             _catalog.State.Profiles.Count(p => p.SubscriptionId == s.Id), s.ExpiresAt is { } expires ? "до " + expires.ToLocalTime().ToString("dd.MM.yyyy") : "Срок не указан")));
@@ -219,8 +235,9 @@ public sealed partial class ShellViewModel
         if (_ruleBook is null) return;
         Rules.ReplaceAll(_ruleBook.State.Rules.Select(rule => new Sol.Presentation.Rules.RuleRow
         {
-            Id = rule.Id, Name = rule.Value, MatchSummary = rule.Kind + ", " + rule.Value, Direction = ActionText(rule.Action),
-            Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", _ => "НАБОР" },
+            Id = rule.Id, Name = RuleDisplayValue(rule), MatchSummary = rule.Kind + ", " + RuleDisplayValue(rule) + (rule.SubscriptionId is { } source ? " · Подписка: " + (_catalog?.State.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? source) : ""),
+            Direction = rule.Action == RouteAction.Group ? "Группа: " + TargetName(rule.TargetId!) : ActionText(rule.Action),
+            Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", RouteKind.Native => rule.Value.Split(',')[0], _ => "НАБОР" },
             Enabled = rule.Enabled,
             Toggle = new Command(_ => SafeRuleChange(() => _ruleBook.Toggle(rule.Id))),
             Delete = new Command(_ => SafeRuleChange(() => _ruleBook.Delete(rule.Id))),
@@ -266,7 +283,7 @@ public sealed partial class ShellViewModel
     { RuleValueKind.Domain => RouteKind.Domain, RuleValueKind.FullDomain => RouteKind.FullDomain, RuleValueKind.Keyword => RouteKind.Keyword,
         RuleValueKind.Ip => RouteKind.Ip, RuleValueKind.Geosite => RouteKind.Geosite, RuleValueKind.Geoip => RouteKind.Geoip,
         RuleValueKind.Process => RouteKind.Process, _ => RouteKind.CustomSet };
-    private static RouteAction CoreAction(string action) => action switch { "vpn" => RouteAction.Proxy, "direct" => RouteAction.Direct, "zapret" => RouteAction.Zapret, "vpn-zapret" => RouteAction.Auto, "block" => RouteAction.Reject, _ => throw new InvalidOperationException("Неизвестное действие правила.") };
+    private static RouteAction CoreAction(string action) => action.StartsWith("group:", StringComparison.Ordinal) ? RouteAction.Group : action switch { "vpn" => RouteAction.Proxy, "direct" => RouteAction.Direct, "zapret" => RouteAction.Zapret, "vpn-zapret" => RouteAction.Auto, "block" => RouteAction.Reject, _ => throw new InvalidOperationException("Неизвестное действие правила.") };
     private static string LegacyAction(RouteAction action) => action switch { RouteAction.Proxy => "vpn", RouteAction.Direct => "direct", RouteAction.Zapret => "zapret", RouteAction.Auto => "vpn-zapret", _ => "block" };
     private SiteRule? EditableCoreRule(string id)
     {
@@ -274,6 +291,7 @@ public sealed partial class ShellViewModel
         if (rule is null) return null;
         var prefix = rule.Kind switch { RouteKind.Domain => "domain:", RouteKind.FullDomain => "full:", RouteKind.Keyword => "keyword:", RouteKind.Ip => "ip:",
             RouteKind.Geosite => "geosite:", RouteKind.Geoip => "geoip:", RouteKind.Process => "process:", _ => "sol-set:" };
-        return new(rule.Id, rule.Value, [prefix + rule.Value], LegacyAction(rule.Action), rule.Enabled);
+        return new(rule.Id, rule.Value, [prefix + rule.Value], rule.Action == RouteAction.Group ? "group:" + rule.TargetId : LegacyAction(rule.Action), rule.Enabled,
+            rule.SubscriptionId is null ? RuleOrigin.User : RuleOrigin.Subscription);
     }
 }

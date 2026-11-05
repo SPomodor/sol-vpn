@@ -74,8 +74,10 @@ public sealed partial class MainWindow
     private async Task RuleDialogAsync(SiteRule? existing = null)
     {
         if (!Model.CanEditRules) return;
+        if (existing is not null && Model.IsNativeRule(existing.Id)) { ShowRulesYamlEditor();return; }
         var draft = new RuleEditorModel(existing);
-        var action = new ComboBox { Header = "Действие", ItemsSource = draft.ActionChoices, SelectedItem = draft.Action, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var actions = draft.ActionChoices.Concat(Model.GroupRuleActions(existing?.Direction)).ToArray();
+        var action = new ComboBox { Header = "Действие", ItemsSource = actions, SelectedItem = actions.FirstOrDefault(a => a.Value == existing?.Direction) ?? draft.Action, HorizontalAlignment = HorizontalAlignment.Stretch };
         var conditions = new StackPanel { Spacing = 12 };
         var error = Text("", "Caption");
         var editors = new List<(RuleConditionDraft Draft, ComboBox Kind, AutoSuggestBox Value)>();

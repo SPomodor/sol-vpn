@@ -40,7 +40,7 @@ public sealed partial class ShellViewModel : IRulesListModel
     public ServerProfile? Selected { get=>_selected;set{Set(ref _selected,value);Changed(nameof(SelectedName));} }
     private ZapretPreset? _preset;
     public ZapretPreset SelectedZapretPreset { get=>_preset??Presets.FirstOrDefault()??new ZapretPreset("none", "Стратегия не выбрана", "");set{Set(ref _preset,value);Changed(nameof(ZapretDescription));} }
-    public string SelectedName => _connection?.Snapshot.ActiveName ?? Selected?.Name??"Сервер не выбран";
+    public string SelectedName => _connection?.Snapshot.ActiveName ?? (SelectedGroupId is { } group ? "Группа: " + TargetName(group) : Selected?.Name) ?? "Сервер не выбран";
     public string StrategyText { get; set; } = "# Демонстрационные параметры стратегии\n--filter-tcp=443\n--filter-l7=tls\n--example-strategy=ALT11";
     private bool _connected,_zapret,_telegram,_transition,_tun,_global,_favoritesOnly,_zapretFavoritesOnly;
     public bool Connected { get=>_connected;set{Set(ref _connected,value);Changed(nameof(VpnStateTitle));} }
@@ -109,14 +109,16 @@ public sealed partial class ShellViewModel : IRulesListModel
     public void SaveDomainSet(string name,string[] domains){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).SaveSet(name,domains);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);DomainSets.Add(new(name,domains));Changed(nameof(DomainSets));}
     public void DeleteDomainSet(string name){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).DeleteSet(name);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);}
     public SiteRule? GetEditableRule(string id)=>_ruleBook is not null ? EditableCoreRule(id) : _rules.GetValueOrDefault(id);
-    public void ResetEditableRule(string id)=>Notice("Демонстрационное правило сброшено");
+    public void ResetEditableRule(string id) { if (_catalog?.State.ImportedRules.FirstOrDefault(r => r.Id == id) is { } source) _ruleBook!.ResetImportedRule(source); }
     public void SaveSingleConditionRule(string? id,RuleValueKind kind,string value,string direction,int conditionIndex=0)
     {
         if (!_demo)
         {
             var book = _ruleBook ?? throw new InvalidOperationException("Данные не загружены.");
             var previous = book.State.Rules.FirstOrDefault(rule => rule.Id == id);
-            book.SaveRule(new(id ?? Guid.NewGuid().ToString("N"), CoreKind(kind), value.Trim(), CoreAction(direction), previous?.Enabled ?? true));
+            book.SaveRule(new(id ?? Guid.NewGuid().ToString("N"), CoreKind(kind), value.Trim(), CoreAction(direction), previous?.Enabled ?? true,
+                TargetId: direction.StartsWith("group:", StringComparison.Ordinal) ? direction[6..] : null,
+                SubscriptionId: previous?.SubscriptionId, NoResolve: previous?.NoResolve ?? false));
             return;
         }
         if(string.IsNullOrWhiteSpace(value))throw new InvalidOperationException("Введите значение.");

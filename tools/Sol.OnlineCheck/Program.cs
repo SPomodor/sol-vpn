@@ -8,9 +8,9 @@ using Sol.Infrastructure.Zapret;
 using Sol.Infrastructure.Profiles;
 using Sol.Infrastructure.Mihomo;
 
-if (!args.Any(a => a is "--all" or "--telegram" or "--telegram-all-dcs" or "--geo" or "--catalogs" or "--validate-profiles" or "--inspect-routing"))
+if (!args.Any(a => a is "--all" or "--telegram" or "--telegram-all-dcs" or "--geo" or "--catalogs" or "--validate-profiles" or "--inspect-routing" or "--subscription-policy"))
 {
-    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --telegram-all-dcs | --geo | --catalogs | --validate-profiles | --inspect-routing [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
+    Console.WriteLine("SOL outbound/loopback check: --all | --telegram | --telegram-all-dcs | --geo | --catalogs | --validate-profiles | --inspect-routing | --subscription-policy [--output=path]. Profile validation reads the protected catalog and starts mihomo on isolated loopback ports. No system capture or driver is started.");
     return 0;
 }
 var directory = Path.GetFullPath(args.FirstOrDefault(a => a.StartsWith("--output="))?[9..]
@@ -35,6 +35,30 @@ async Task Check(string name, Func<Task<(bool Passed, object Detail)>> action)
 }
 bool Selected(string name) => args.Contains("--all") || args.Contains("--" + name);
 var tasks = new List<Task>();
+if (args.Contains("--subscription-policy")) tasks.Add(Check("subscription-policy", async () =>
+{
+    var state = new ProtectedProfileCatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state")).Load().Value;
+    using var source = new HttpsSubscriptionSource();using var diagnostics = new MihomoDiagnostics();
+    var totalProfiles = 0;var totalGroups = 0;var totalRules = 0;var index = 0;
+    foreach (var subscription in state.Subscriptions.Where(s => s.Url.Length > 0).DistinctBy(s => s.Url))
+    {
+        var target = Path.Combine(directory, "subscription-" + index++);
+        var catalog = new Sol.Core.Profiles.ProfileCatalog(new ProtectedProfileCatalogStore(target), new ProxyImporter(), source);
+        await catalog.ImportAsync(subscription.Url, "Subscription QA", null, token);
+        var imported = catalog.State;
+        var runtime = Path.Combine(target, "runtime");
+        using var geo = new GeoDataCatalog(Path.Combine(target, "geo"));
+        await geo.PrepareAsync(runtime, new(imported.Profiles, imported.SelectedId!, Sol.Core.Connections.CaptureMode.LocalOnly, false, true, false,
+            imported.ImportedRules, [], imported.Groups, null, imported.RuleProviders), token);
+        var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var configuration = MihomoConfiguration.Compose(imported.Profiles, imported.SelectedId!, new(17891, 17890, secret), imported.ImportedRules, [], imported.Groups, null, imported.RuleProviders);
+        await using var engine = new MihomoEngine(Path.GetFullPath("artifacts/engines/mihomo/mihomo.exe"), runtime, diagnostics);
+        try { await engine.ValidateAsync(configuration, secret, token); }
+        catch { await File.WriteAllLinesAsync(Path.Combine(target, "validation.log"), engine.RecentLogs, token);throw; }
+        totalProfiles += imported.Profiles.Length;totalGroups += imported.Groups.Length;totalRules += imported.ImportedRules.Length;
+    }
+    return (true, new { Subscriptions = index, Profiles = totalProfiles, Groups = totalGroups, Rules = totalRules });
+}));
 if (args.Contains("--inspect-routing")) tasks.Add(Check("routing-metadata", () =>
 {
     var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");

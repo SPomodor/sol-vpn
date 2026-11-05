@@ -207,4 +207,24 @@ public sealed class PresentationTests : IDisposable
         await client.ConnectAsync(System.Net.IPAddress.Loopback, telegram.Port);
         Assert.True(client.Connected);
     }
+
+    [Fact]
+    public async Task ImportedPolicyIsProjectedEditableAndGroupSelectionPersistsWithoutStartingVpn()
+    {
+        var profiles = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec(() => profiles.State.Groups));
+        using var model = new ShellViewModel(false);
+        model.AttachLive(profiles, rules, new Connection(), new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync(PolicyImportTests.Configuration, "Policy");
+        Assert.Equal(4, model.ProxyGroups.Count);Assert.Equal(4, model.Rules.Count);
+        var group = model.ProxyGroups.First(g => g.Kind == ProxyGroupKind.Select);
+        await model.ChooseProxyGroupAsync(group.Id);Assert.False(model.Connected);Assert.Contains(group.Name, model.SelectedName);
+        var source = model.Subscriptions.Single();
+        model.SaveSingleConditionRule(null, RuleValueKind.Domain, "user.example", "group:" + group.Id);
+        Assert.Equal(group.Id, rules.State.Rules[0].TargetId);Assert.Equal(RouteAction.Group, rules.State.Rules[0].Action);
+        var yaml = model.ExportRulesYaml();Assert.Contains(group.Name, yaml);
+        model.SaveRulesYaml(yaml, yaml, model.RulesRevision);
+        await model.UpdateSubscriptionAsync(source, PolicyImportTests.Configuration, source.Name);
+        Assert.Equal(5, model.Rules.Count);Assert.Equal(4, model.ProxyGroups.Count);
+    }
 }
