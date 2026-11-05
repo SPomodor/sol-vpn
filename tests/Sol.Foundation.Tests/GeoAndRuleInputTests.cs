@@ -7,6 +7,35 @@ namespace Sol.Foundation.Tests;
 public sealed class GeoAndRuleInputTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedTagsSurviveNewCatalogInstancesWithoutDownloadingOrRewritingFiles(bool ip)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "SOL.GeoCache.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var empty = new GeoDataCatalog(directory)) Assert.Null(await empty.GetCachedTagsAsync(ip, default));
+            Assert.False(Directory.Exists(directory));
+            Directory.CreateDirectory(directory);var name = ip ? "geoip.dat" : "geosite.dat";var path = Path.Combine(directory, name);
+            byte[] data = [10, 6, 10, 4, 116, 101, 115, 116];
+            File.WriteAllBytes(path, data);
+            File.WriteAllText(Path.Combine(directory, "manifest.json"), System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+                { [name] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)) }));
+            var written = File.GetLastWriteTimeUtc(path);
+            for (var i = 0; i < 2; i++)
+            {
+                using var catalog = new GeoDataCatalog(directory);
+                Assert.Equal(new[] { "test" }, await catalog.GetCachedTagsAsync(ip, default));
+                Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+            }
+            File.WriteAllBytes(path, [1, 2, 3]);
+            using var corrupted = new GeoDataCatalog(directory);
+            Assert.Null(await corrupted.GetCachedTagsAsync(ip, default));Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Theory]
     [InlineData(RouteKind.Domain, "https://ПРИМЕР.РФ/path", "xn--e1afmkfd.xn--p1ai")]
     [InlineData(RouteKind.Domain, "*.Example.org.", "example.org")]
     [InlineData(RouteKind.Ip, "2001:db8::1", "2001:db8::1/128")]

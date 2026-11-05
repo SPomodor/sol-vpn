@@ -16,6 +16,18 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
     public GeoDataCatalog(string directory)
     { _directory = Path.GetFullPath(directory);_client.DefaultRequestHeaders.UserAgent.ParseAdd("SOL/1.0"); }
 
+    public async Task<IReadOnlyList<string>?> GetCachedTagsAsync(bool ip, CancellationToken cancellationToken)
+    {
+        var name = ip ? "geoip.dat" : "geosite.dat";
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!await IsValidAsync(name, ReadManifest(), cancellationToken).ConfigureAwait(false)) return null;
+            return await Task.Run(() => GeoDataIndex.Read(Path.Combine(_directory, name)), cancellationToken).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<string>> GetTagsAsync(bool ip, bool update, CancellationToken cancellationToken)
     {
         var name = ip ? "geoip.dat" : "geosite.dat";
@@ -69,13 +81,7 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
             var needed = new List<string>();
             foreach (var name in names)
             {
-                var path = Path.Combine(_directory, name);
-                var valid = false;
-                if (manifest.TryGetValue(name, out var hash) && File.Exists(path) && new FileInfo(path).Length is > 0 and < 64000000)
-                {
-                    await using var file = File.OpenRead(path);
-                    valid = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).Equals(hash, StringComparison.OrdinalIgnoreCase);
-                }
+                var valid = await IsValidAsync(name, manifest, cancellationToken).ConfigureAwait(false);
                 if (update || !valid) needed.Add(name);
             }
             if (needed.Count == 0) return;
@@ -127,6 +133,13 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
         }
         catch (HttpRequestException) { throw new InvalidOperationException("Не удалось загрузить официальную географическую базу. Проверьте доступ к GitHub."); }
         finally { _gate.Release(); }
+    }
+    private async Task<bool> IsValidAsync(string name, Dictionary<string, string> manifest, CancellationToken token)
+    {
+        var path = Path.Combine(_directory, name);
+        if (!manifest.TryGetValue(name, out var hash) || !File.Exists(path) || new FileInfo(path).Length is <= 0 or >= 64000000) return false;
+        await using var file = File.OpenRead(path);
+        return Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(hash, StringComparison.OrdinalIgnoreCase);
     }
     private Dictionary<string, string> ReadManifest()
     {

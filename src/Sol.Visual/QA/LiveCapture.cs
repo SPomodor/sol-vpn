@@ -69,6 +69,7 @@ public sealed partial class MainWindow
             await VerifySubscriptionScopeAsync(directory, importedGroup.SubscriptionId!);
             await VerifyGroupBrowserAsync(importedGroup.Id);
             await VerifyCombinedRuleDialogAsync(directory);
+            await VerifyCachedGeoAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -189,6 +190,41 @@ public sealed partial class MainWindow
             .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
         if (Model.MergeSubscriptions || _foundation.Model.Preferences.MergeSubscriptions || Model.SelectedSubscriptionId != sourceId || Model.ScopedProfiles.Length != 2)
             throw new InvalidOperationException("Disabling merge did not restore the selected source.");
+    }
+
+    private async Task VerifyCachedGeoAsync(string directory)
+    {
+        Model.Page = "domains";_domainsTab = "GEOSITE / GEOIP";RefreshPage();
+        async Task WaitFor(string prefix)
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                if (VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost).Any(text => text.Text.StartsWith(prefix))) return;
+                await Task.Delay(20);
+            }
+            throw new InvalidOperationException("Geo browser status missing: " + prefix);
+        }
+        await WaitFor("Сохранённая база отсутствует");
+        var geoDirectory = Path.Combine(_foundation.DataDirectory, "geo");Directory.CreateDirectory(geoDirectory);
+        var manifest = new Dictionary<string, string>();
+        foreach (var (name, tag) in new[] { ("geosite.dat", "test"), ("geoip.dat", "ipqa") })
+        {
+            byte[] data = [10, 6, 10, 4, ..System.Text.Encoding.ASCII.GetBytes(tag)];
+            File.WriteAllBytes(Path.Combine(geoDirectory, name), data);
+            manifest[name] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+        }
+        File.WriteAllText(Path.Combine(geoDirectory, "manifest.json"), System.Text.Json.JsonSerializer.Serialize(manifest));
+        Model.Page = "home";RefreshPage();Model.Page = "domains";RefreshPage();
+        await WaitFor("Открыта сохранённая база.");
+        if (!VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost).Any(text => text.Text == "test")) throw new InvalidOperationException("Cached GEOSITE was not automatically displayed.");
+        var type = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип географической базы")!;
+        type.SelectedIndex = 1;await WaitFor("Открыта сохранённая база.");
+        if (!VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost).Any(text => text.Text == "ipqa")) throw new InvalidOperationException("Cached GEOIP was not automatically displayed.");
+        Model.Page = "home";RefreshPage();Model.Page = "domains";RefreshPage();await WaitFor("Открыта сохранённая база.");
+        type = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип географической базы")!;
+        if (type.SelectedIndex != 1) throw new InvalidOperationException("Geo database selection was lost on navigation.");
+        await CaptureAsync(Path.Combine(directory, "cached-geoip-auto-open.png"), _root);
+        _domainsTab = "Свои наборы";_geoIpSelected = false;
     }
 
     private async Task VerifyCombinedRuleDialogAsync(string directory)

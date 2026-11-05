@@ -8,6 +8,7 @@ namespace Sol.Visual;
 
 public sealed partial class MainWindow
 {
+    private bool _geoIpSelected;
     private ContentDialog? _activeDialog;
     private async Task StrategyDialogAsync()
     {
@@ -221,7 +222,7 @@ public sealed partial class MainWindow
             return Page("Домены и наборы", "Общие доменные списки для нескольких правил", tabs, Button("Создать набор", () => _ = DomainDialogAsync(), true), sets,
                 Text(Model.DomainSets.Count == 0 ? "Своих наборов пока нет. Создайте список вручную или найдите поддомены через crt.sh." : "Наборы, используемые правилами, защищены от удаления.", "Caption"));
         }
-        var type = new ComboBox { ItemsSource = new[] { "GEOSITE", "GEOIP" }, SelectedIndex = 0 };
+        var type = new ComboBox { ItemsSource = new[] { "GEOSITE", "GEOIP" }, SelectedIndex = _geoIpSelected ? 1 : 0 };
         var query = new TextBox { PlaceholderText = "Поиск по имени набора" };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Тип географической базы");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(query, "Поиск по имени набора");
@@ -231,6 +232,8 @@ public sealed partial class MainWindow
         _pageCleanup.Add(() => { lifetime.Cancel();lifetime.Dispose(); });
         IReadOnlyList<string> known = Model.IsDemo ? DemoCatalog.Tags : [];
         var generation = 0;
+        var loading = false;var available = false;var sourceStatus = "";
+        Button? refresh = null;
         async Task ShowTagAsync(string tag)
         {
             string[] extracted = [];
@@ -258,29 +261,37 @@ public sealed partial class MainWindow
             try
             {
                 tags.Clear();foreach (var tag in known.Where(t => t.Contains(query.Text, StringComparison.OrdinalIgnoreCase))) tags.Add(tag);
-                status.Text = $"Наборов: {tags.Count}. Источник: MetaCubeX/meta-rules-dat.";
+                if (!loading && available) status.Text = sourceStatus + $" Наборов: {tags.Count}. Источник: MetaCubeX/meta-rules-dat.";
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException) { status.Text = ex.Message; }
         }
         async Task LoadAsync(bool update)
         {
             var current = ++generation;
-            status.Text = "Загружаем и проверяем географическую базу…";
+            loading = true;if (refresh is not null) refresh.IsEnabled = false;
+            status.Text = update ? "Скачиваем и проверяем обновление базы…" : "Читаем и проверяем сохранённую базу с диска…";
             try
             {
-                var loaded = Model.IsDemo ? DemoCatalog.Tags : await Model.GeoTagsAsync(type.SelectedIndex == 1, update, lifetime.Token);
+                var loaded = Model.IsDemo ? DemoCatalog.Tags : update ? await Model.GeoTagsAsync(type.SelectedIndex == 1, true, lifetime.Token)
+                    : await Model.CachedGeoTagsAsync(type.SelectedIndex == 1, lifetime.Token);
                 if (current != generation || lifetime.IsCancellationRequested) return;
-                known = loaded;Filter();
+                available = loaded is not null;known = loaded ?? [];loading = false;
+                if (refresh is not null) refresh.Content = available ? "Обновить базу" : "Скачать базу";
+                sourceStatus = update ? "База скачана и сохранена." : "Открыта сохранённая база.";
+                Filter();
+                if (!available) status.Text = "Сохранённая база отсутствует или не прошла проверку. Нажмите «Скачать базу».";
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException or System.Text.Json.JsonException)
-            { if (current == generation && !lifetime.IsCancellationRequested) status.Text = "Не удалось загрузить базу. " + ex.Message; }
+            { if (current == generation && !lifetime.IsCancellationRequested) status.Text = (update ? "Не удалось обновить базу. " : "Не удалось прочитать сохранённую базу. ") + ex.Message; }
+            finally { if (current == generation && !lifetime.IsCancellationRequested) { loading = false;if (refresh is not null) refresh.IsEnabled = !_preview; } }
         }
-        query.TextChanged += (_, _) => Filter();type.SelectionChanged += (_, _) => _ = LoadAsync(false);
-        if (Model.IsDemo) Filter();
-        return Page("Домены и наборы", "Состав локальных файлов geosite.dat и geoip.dat", tabs, type,
-            Actions(Button("Открыть базу", () => _ = LoadAsync(false)), Button("Обновить базу", () => _ = LoadAsync(true))), query, status,
+        query.TextChanged += (_, _) => Filter();type.SelectionChanged += (_, _) => { _geoIpSelected = type.SelectedIndex == 1;known = [];available = false;tags.Clear();_ = LoadAsync(false); };
+        refresh = Button("Скачать / обновить базу", () => _ = LoadAsync(true));
+        var page = Page("Домены и наборы", "Состав локальных файлов geosite.dat и geoip.dat", tabs, type,
+            Actions(refresh), query, status,
             List(tags, o => Row(Text((string)o), Button("Просмотр", () => _ = ShowTagAsync((string)o)))),
             Text("Для zapret2 извлекаются обычные домены и точные имена. Неподдерживаемые условия проверяются по фактическому составу набора.", "Caption"));
+        var opened = false;page.Loaded += (_, _) => { if (!opened) { opened = true;_ = LoadAsync(false); } };return page;
     }
 }
