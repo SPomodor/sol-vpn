@@ -88,7 +88,7 @@ public sealed partial class MainWindow
                 }
                 AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 840));await Task.Delay(100);
                 _serversTab = "Серверы";
-                var ruleDialog = RuleDialogAsync(Model.GetEditableRule(Model.Rules.First(r => r.Direction.StartsWith("Группа:")).Id));
+                var ruleDialog = RuleDialogAsync(Model.GetEditableRule(Model.Rules.First(r => Model.GetEditableRule(r.Id)?.Direction.StartsWith("group:", StringComparison.Ordinal) == true).Id));
                 await Task.Delay(200);
                 if (_activeDialog is not { IsLoaded: true }) throw new InvalidOperationException("Group target rule dialog was not shown.");
                 await CaptureAsync(Path.Combine(directory, $"{theme}-rule-group-dialog.png"), _activeDialog);
@@ -96,6 +96,7 @@ public sealed partial class MainWindow
             }
             await VerifySubscriptionDeletionAsync(importedGroup.Id, directory);
             await VerifyFullStrategyClearAsync(directory);
+            await VerifyRuleSourceContextAsync(directory);
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
             File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; source dropdown isolation, merge settings checkbox and persistence, absence of manual group creation and explicit VPN activation buttons, combined server rule checkbox/save/reopen and no separate AUTO action, imported groups/rules, actual member tile invocation, search, collapse/navigation state, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
@@ -191,6 +192,33 @@ public sealed partial class MainWindow
             .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
         if (Model.MergeSubscriptions || _foundation.Model.Preferences.MergeSubscriptions || Model.SelectedSubscriptionId != sourceId || Model.ScopedProfiles.Length != 2)
             throw new InvalidOperationException("Disabling merge did not restore the selected source.");
+    }
+
+    private async Task VerifyRuleSourceContextAsync(string directory)
+    {
+        const string config = "proxies:\n- {name: Shared server, type: socks5, server: 127.0.0.1, port: 10001}\nproxy-groups:\n- {name: PROXY, type: select, proxies: [Shared server]}\nrules:\n- DOMAIN-SUFFIX,source-context.example,PROXY";
+        await Model.ImportAsync(config, "Source Alpha");var first = Model.SelectedSubscriptionId;
+        var group = Model.ProxyGroups.Single(g => g.SubscriptionId == first);
+        var rule = Model.Rules.Select(r => Model.GetEditableRule(r.Id)).Single(r => r?.SubscriptionId == first)!;
+        await Model.ImportAsync(config.Replace("10001", "10002"), "Source Beta");
+        Model.Page = "rules";RefreshPage();await Task.Delay(100);
+        var pending = RuleDialogAsync(rule);await Task.Delay(150);
+        var dialog = _activeDialog!;
+        var target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
+        var proxies = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Where(item => ((RuleActionChoice)item.Tag).Label == "PROXY").ToArray();
+        if (proxies.Length != 1 || ((RuleActionChoice)proxies[0].Tag).Value != "group:" + group.Id || !ReferenceEquals(target.SelectedItem, proxies[0]))
+            throw new InvalidOperationException("Editing an earlier source rule mixed the viewed subscription's PROXY into the selector.");
+        await CaptureAsync(Path.Combine(directory, "own-source-rule-target.png"), dialog);dialog.Hide();await pending;
+        Model.MergeSubscriptions = true;pending = RuleDialogAsync(rule);await Task.Delay(150);dialog = _activeDialog!;
+        target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
+        var choices = target.Items.Cast<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Select(item => (RuleActionChoice)item.Tag).ToArray();
+        if (choices.Select(c => c.Label).Distinct().Count() != choices.Length || !choices.Any(c => c.Label == "PROXY · Source Alpha") || !choices.Any(c => c.Label == "PROXY · Source Beta"))
+            throw new InvalidOperationException("Merged same-name targets are indistinguishable.");
+        target.IsDropDownOpen = true;await Task.Delay(100);
+        var popup = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(_root.XamlRoot)
+            .Last(p => p.Child is FrameworkElement content && VisualElements<Microsoft.UI.Xaml.Controls.ComboBoxItem>(content).Count() > 1).Child as FrameworkElement;
+        await CaptureAsync(Path.Combine(directory, "qualified-proxy-targets.png"), popup!);target.IsDropDownOpen = false;
+        dialog.Hide();await pending;Model.MergeSubscriptions = false;
     }
 
     private async Task VerifyInlineRuleEditorAsync(string directory)

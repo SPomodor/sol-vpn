@@ -264,7 +264,7 @@ public sealed partial class ShellViewModel
         Rules.ReplaceAll(_ruleBook.State.Rules.Select(rule => new Sol.Presentation.Rules.RuleRow
         {
             Id = rule.Id, Name = RuleDisplayValue(rule), MatchSummary = rule.Kind + ", " + RuleDisplayValue(rule) + (rule.SubscriptionId is { } source ? " · Подписка: " + (_catalog?.State.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? source) : ""),
-            Direction = (rule.Action == RouteAction.Group ? (ProxyGroups.Any(g => g.Id == rule.TargetId) ? "Группа: " : "Сервер: ") + TargetName(rule.TargetId!) : ActionText(rule.Action)) + (rule.CombinesZapret ? " / ZAPRET" : ""),
+            Direction = (rule.Action == RouteAction.Group ? TargetName(rule.TargetId!) : ActionText(rule.Action)) + (rule.CombinesZapret ? " / ZAPRET" : ""),
             Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", RouteKind.Native => rule.Value.Split(',')[0], _ => "НАБОР" },
             Enabled = rule.Enabled,
             UseZapret = rule.CombinesZapret,
@@ -324,6 +324,6 @@ public sealed partial class ShellViewModel
         var prefix = rule.Kind switch { RouteKind.Domain => "domain:", RouteKind.FullDomain => "full:", RouteKind.Keyword => "keyword:", RouteKind.Ip => "ip:",
             RouteKind.Geosite => "geosite:", RouteKind.Geoip => "geoip:", RouteKind.Process => "process:", _ => "sol-set:" };
         return new(rule.Id, rule.Value, [prefix + rule.Value], rule.Action == RouteAction.Group ? "group:" + rule.TargetId : rule.Action == RouteAction.Auto ? "vpn" : LegacyAction(rule.Action), rule.Enabled,
-            rule.SubscriptionId is null ? RuleOrigin.User : RuleOrigin.Subscription, UseZapret: rule.CombinesZapret);
+            rule.SubscriptionId is null ? RuleOrigin.User : RuleOrigin.Subscription, UseZapret: rule.CombinesZapret, SubscriptionId: rule.SubscriptionId);
     }
 }

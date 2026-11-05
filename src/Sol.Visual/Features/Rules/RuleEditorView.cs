@@ -47,7 +47,7 @@ public sealed class RuleEditorView : StackPanel
             var glyph = !target.Emphasized ? "" : target.Value switch
             {
                 "direct" => "\uE774", "zapret" => "\uE945", "block" => "\uE733",
-                _ => target.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) ? "\uE8AB" : "\uE8F1"
+                _ => target.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) || target.Label.StartsWith("PROXY ·", StringComparison.OrdinalIgnoreCase) ? "\uE8AB" : "\uE8F1"
             };
             var item = new ComboBoxItem { Tag = target, Content = new RuleTargetVisual(target.Label, glyph), ContentTemplate = TargetTemplate, FontWeight = Microsoft.UI.Text.FontWeights.Normal };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, target.Label);return item;

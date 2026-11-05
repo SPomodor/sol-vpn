@@ -52,6 +52,41 @@ public sealed class PresentationTests : IDisposable
     }
 
     [Fact]
+    public async Task ExistingRuleUsesItsOwnSourceAndMergedDuplicateNamesAreDistinguished()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, new Connection(), new Probe(), a => a(), (_, _) => { });
+        const string configuration = "proxies:\n- {name: Server, type: socks5, server: 127.0.0.1, port: 10001}\nproxy-groups:\n- {name: PROXY, type: select, proxies: [Server]}\nrules:\n- DOMAIN-SUFFIX,source.example,PROXY";
+        await model.ImportAsync(configuration, "Alpha");var first = catalog.State.Subscriptions.Single().Id;
+        var firstGroup = catalog.State.Groups.Single();var firstRule = rules.State.Rules.Single();
+        await model.ImportAsync(configuration.Replace("10001", "10002"), "Beta");var second = model.SelectedSubscriptionId;
+        var secondGroup = catalog.State.Groups.Single(g => g.SubscriptionId == second);
+        var editable = model.GetEditableRule(firstRule.Id)!;Assert.Equal(first, editable.SubscriptionId);
+        var choices = model.RuleTargetChoices(editable.Direction, editable.SubscriptionId);
+        Assert.Equal("group:" + firstGroup.Id, Assert.Single(choices, c => c.Label == "PROXY").Value);
+        Assert.DoesNotContain(choices, c => c.Value == "group:" + secondGroup.Id);
+        Assert.Equal(firstGroup.Id, model.DefaultRuleTarget(editable.SubscriptionId));
+        Assert.Equal("group:" + secondGroup.Id, Assert.Single(model.RuleTargetChoices(), c => c.Label == "PROXY").Value);
+        Assert.Single(model.RuleTargetChoices(editable.Direction), c => c.Label == "PROXY");
+        model.MergeSubscriptions = true;
+        choices = model.RuleTargetChoices(editable.Direction, editable.SubscriptionId);
+        Assert.Contains(choices, c => c.Label == "PROXY · Alpha" && c.Value == "group:" + firstGroup.Id);
+        Assert.Contains(choices, c => c.Label == "PROXY · Beta" && c.Value == "group:" + secondGroup.Id);
+        Assert.Equal(choices.Length, choices.Select(c => c.Label).Distinct().Count());
+        model.MergeSubscriptions = false;
+        var crossSource = model.RuleTargetChoices("group:" + secondGroup.Id, first);
+        Assert.Contains(crossSource, c => c.Label == "PROXY · Beta" && c.Value == "group:" + secondGroup.Id);
+        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Proxy, UseZapret: true));
+        rules.SaveRule(new("explicit", RouteKind.Domain, "explicit.example", RouteAction.Group, TargetId: firstGroup.Id, UseZapret: true));
+        Assert.Equal("PROXY / ZAPRET", model.Rules.Single(r => r.Id == "legacy").Direction);
+        Assert.Equal("PROXY / ZAPRET", model.Rules.Single(r => r.Id == "explicit").Direction);
+        Assert.Equal(RouteAction.Proxy, rules.State.Rules.Single(r => r.Id == "legacy").Action);
+        Assert.Equal(firstGroup.Id, rules.State.Rules.Single(r => r.Id == "explicit").TargetId);
+    }
+
+    [Fact]
     public async Task ProxyIsPrimaryWithoutActivationButtonAndRulesCanTargetServersWithZapret()
     {
         var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
@@ -84,7 +119,7 @@ public sealed class PresentationTests : IDisposable
         Assert.Equal(server.Id, saved.TargetId);Assert.True(editable.UseZapret);Assert.Equal("group:" + server.Id, editable.Direction);
         Assert.True(model.TargetUsesZapret(server.Id));Assert.True(model.Rules.Single().UseZapret);
         model.Rules.Single().Toggle.Execute(null);Assert.False(model.TargetUsesZapret(server.Id));model.Rules.Single().Toggle.Execute(null);
-        Assert.Contains("Сервер: Two / ZAPRET", model.Rules.Single().Direction);
+        Assert.Equal("Two / ZAPRET", model.Rules.Single().Direction);
         rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Auto));
         var legacy = model.GetEditableRule("legacy")!;Assert.Equal("vpn", legacy.Direction);Assert.True(legacy.UseZapret);
         model.SaveSingleConditionRule(legacy.Id, RuleValueKind.Domain, "legacy.example", legacy.Direction, useZapret: legacy.UseZapret);

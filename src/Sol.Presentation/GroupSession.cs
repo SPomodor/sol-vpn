@@ -81,19 +81,42 @@ public sealed partial class ShellViewModel
         Visit(id);return result.ToArray();
     }
     public string TargetName(string id) => ProxyGroups.FirstOrDefault(g => g.Id == id)?.Name ?? Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
-    public RuleActionChoice[] GroupRuleActions(string? existing = null)
+    public RuleActionChoice[] GroupRuleActions(string? existing = null, string? sourceId = null)
     {
-        var choices = ScopedProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, g.Name, true))
-            .Concat(ScopedProfiles.Select(p => new RuleActionChoice("group:" + p.Id, p.Name))).ToList();
+        var target = existing?.StartsWith("group:", StringComparison.Ordinal) == true ? existing[6..] : null;
+        sourceId ??= ProxyGroups.FirstOrDefault(g => g.Id == target)?.SubscriptionId ?? Profiles.FirstOrDefault(p => p.Id == target)?.SubscriptionId ?? SelectedSubscriptionId;
+        var choices = ProxyGroups.Where(g => g.SubscriptionId is not null && (MergeSubscriptions || g.SubscriptionId == sourceId)).Select(g => new RuleActionChoice("group:" + g.Id, g.Name, true))
+            .Concat(Profiles.Where(p => MergeSubscriptions || p.SubscriptionId == sourceId).Select(p => new RuleActionChoice("group:" + p.Id, p.Name))).ToList();
         if (existing?.StartsWith("group:", StringComparison.Ordinal) == true && !choices.Any(c => c.Value == existing))
             choices.Add(new(existing, TargetName(existing[6..]), ProxyGroups.Any(g => g.Id == existing[6..])));
         return choices.ToArray();
     }
-    public RuleActionChoice[] RuleTargetChoices(string? existing = null)
+    public RuleActionChoice[] RuleTargetChoices(string? existing = null, string? sourceId = null)
     {
-        var targets = GroupRuleActions(existing);
-        return targets.Where(t => t.Emphasized).OrderBy(t => t.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+        var targets = GroupRuleActions(existing, sourceId);
+        var ordered = targets.Where(t => t.Emphasized).OrderBy(t => t.Label.Equals("PROXY", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .Concat(new RuleEditorModel(null).ActionChoices).Concat(targets.Where(t => !t.Emphasized)).ToArray();
+        var duplicates = ordered.GroupBy(t => t.Label, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return ordered.Select(choice =>
+        {
+            var label = choice.Label;
+            if (duplicates.Contains(label) && choice.Value.StartsWith("group:", StringComparison.Ordinal))
+            {
+                var id = choice.Value[6..];var source = ProxyGroups.FirstOrDefault(g => g.Id == id)?.SubscriptionId ?? Profiles.FirstOrDefault(p => p.Id == id)?.SubscriptionId;
+                label += " · " + (Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? (choice.Emphasized ? "Локальная группа" : "Сервер"));
+            }
+            var candidate = label;var number = 2;while (!used.Add(candidate)) candidate = label + " (" + number++ + ")";
+            return choice with { Label = candidate };
+        }).ToArray();
+    }
+    public string? DefaultRuleTarget(string? sourceId)
+    {
+        if (sourceId is null) return SelectedGroupId ?? Selected?.Id;
+        return ProxyGroups.FirstOrDefault(g => g.SubscriptionId == sourceId && g.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase))?.Id
+            ?? ProxyGroups.FirstOrDefault(g => g.Id == SelectedGroupId && g.SubscriptionId == sourceId)?.Id
+            ?? (Selected?.SubscriptionId == sourceId ? Selected.Id : null)
+            ?? Profiles.FirstOrDefault(p => p.SubscriptionId == sourceId)?.Id;
     }
     private readonly HashSet<string> _zapretRuleTargets = [];
     private bool _defaultTargetUsesZapret;

@@ -76,16 +76,16 @@ public sealed partial class MainWindow
     private Features.Rules.RuleEditorView CreateRuleEditor(SiteRule? existing, bool compact)
     {
         var displayed = existing;
-        if (existing?.Direction is "vpn" or "vpn-zapret" && (Model.SelectedGroupId ?? Model.Selected?.Id) is { } active)
+        if (existing?.Direction is "vpn" or "vpn-zapret" && Model.DefaultRuleTarget(existing.SubscriptionId) is { } active)
             displayed = existing with { Direction = "group:" + active, UseZapret = existing.UseZapret || existing.Direction == "vpn-zapret" };
-        var actions = Model.RuleTargetChoices(displayed?.Direction);
+        var actions = Model.RuleTargetChoices(displayed?.Direction, existing?.SubscriptionId);
         return new(displayed, actions, Model.DomainSets.Select(set => set.Name).Order().ToArray(), (kind, value, target, combined) =>
         {
             if (_preview || !Model.CanEditRules) throw new InvalidOperationException("Правила сейчас недоступны для изменения.");
             if (existing is not null)
             {
                 var current = Model.GetEditableRule(existing.Id);
-                if (current is null || current.Direction != existing.Direction || current.UseZapret != existing.UseZapret || !current.Domains.SequenceEqual(existing.Domains))
+                if (current is null || current.Direction != existing.Direction || current.UseZapret != existing.UseZapret || current.SubscriptionId != existing.SubscriptionId || !current.Domains.SequenceEqual(existing.Domains))
                     throw new InvalidOperationException("Правило изменилось. Отмените редактирование и откройте его заново.");
             }
             Model.SaveSingleConditionRule(existing?.Id, kind, value, target, useZapret: combined);

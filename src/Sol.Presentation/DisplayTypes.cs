@@ -51,7 +51,7 @@ public sealed record SubscriptionInfo(string Id, string Name, string Url, DateTi
 { public override string ToString() => Name; }
 public enum RuleOrigin { User, Subscription, BuiltIn }
 public enum RuleValueKind { Domain, FullDomain, Geosite, Keyword, Ip, Geoip, Process, CustomGeosite }
-public sealed record SiteRule(string Id, string Name, string[] Domains, string Direction, bool Enabled, RuleOrigin Origin = RuleOrigin.User, string[]? Ips = null, string[]? Processes = null, bool UseZapret = false);
+public sealed record SiteRule(string Id, string Name, string[] Domains, string Direction, bool Enabled, RuleOrigin Origin = RuleOrigin.User, string[]? Ips = null, string[]? Processes = null, bool UseZapret = false, string? SubscriptionId = null);
 public sealed record CustomDomainSet(string Name, string[] Domains);
 public sealed record ZapretPreset(string Id, string DisplayName, string Source, string Description = "Демонстрационные параметры выбранной стратегии") { public string Name => DisplayName; }
 public sealed record StrategyScore(string Id, string Name, string Summary);
