@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         var current = Text("", "Caption");current.TextWrapping = TextWrapping.NoWrap;current.TextTrimming = TextTrimming.CharacterEllipsis;
         var text = Stack(titles, current);text.Spacing = 2;text.VerticalAlignment = VerticalAlignment.Center;
         text.SizeChanged += (_, e) => title.MaxWidth = Math.Max(0, e.NewSize.Width - (type.Visibility == Visibility.Visible ? type.ActualWidth + 8 : 0));
-        var glyph = new FontIcon { Glyph = "\uE8AB", FontSize = 17, Style = Style("PingSelectionIcon") };
-        var icon = new Border { Style = Style("ShieldSurface"), Width = 36, Height = 36, Child = glyph, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new FontIcon { Glyph = "\uE8AB", FontSize = 17, Style = Style("PingSelectionIcon"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new Border { Width = 36, Height = 36, Child = glyph, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         Button Icon(string symbol, string hint, Action action)
         {

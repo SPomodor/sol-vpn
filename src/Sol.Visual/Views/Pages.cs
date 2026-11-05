@@ -180,7 +180,7 @@ public sealed partial class MainWindow
             if (Model.CanEditZapret) Model.SelectedZapretPreset = preset;SyncStrategySelection();
         };
         WatchSelection(list, Model.ZapretPresetsView, SyncStrategySelection);
-        return Page("Обход DPI", "Стратегии zapret2 работают независимо от VPN", toggle, tabs,
+        return Page("Обход DPI", "", toggle, tabs,
             Input("Поиск стратегий", () => Model.ZapretSearch, v => Model.ZapretSearch = v),
             Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), Command("Проверить", Model.ZapretProbeCommand),
                 ClearStrategiesButton(), Command("Вернуть встроенные", Model.RestoreZapretCatalogCommand)),
