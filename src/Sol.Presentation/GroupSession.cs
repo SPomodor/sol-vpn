@@ -94,7 +94,9 @@ public sealed partial class ShellViewModel
     private void ReconcileImportedRules(bool fail = false)
     {
         if (_catalog is null || _ruleBook is null) return;
-        try { _ruleBook.ReconcileImportedRules(_catalog.State.ImportedRules, _catalog.State.Subscriptions.Select(s => s.Id).ToHashSet()); }
+        try { _ruleBook.ReconcileImportedRules(_catalog.State.ImportedRules, _catalog.State.Subscriptions.Select(s => s.Id).ToHashSet(),
+            _catalog.State.Profiles.Select(p => p.Id).Concat(_catalog.State.Groups.Select(g => g.Id)).Concat(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]).ToHashSet(),
+            _catalog.State.RuleProviders.Select(p => p.EngineName).ToHashSet()); }
         catch (Exception error) when (!fail) { ReportError(error); }
     }
     public async Task SaveProxyGroupAsync(ProxyGroup group)

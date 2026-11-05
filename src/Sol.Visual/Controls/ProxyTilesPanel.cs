@@ -7,7 +7,7 @@ namespace Sol.Visual;
 // Equal-width native buttons: two columns on desktop, one on compact windows.
 internal sealed class ProxyTilesPanel : Panel
 {
-    private const double Gap = 8, TileHeight = 66;
+    private const double Gap = 8, TileHeight = 52;
     private static int Columns(double width) => double.IsFinite(width) ? Math.Clamp((int)((width + Gap) / 300), 1, 3) : 2;
     protected override Size MeasureOverride(Size availableSize)
     {

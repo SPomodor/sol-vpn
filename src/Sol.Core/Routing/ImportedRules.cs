@@ -2,7 +2,8 @@ namespace Sol.Core.Routing;
 
 public sealed partial class RuleBook
 {
-    public void ReconcileImportedRules(IReadOnlyList<RouteRule> incoming, IReadOnlySet<string> subscriptions)
+    public void ReconcileImportedRules(IReadOnlyList<RouteRule> incoming, IReadOnlySet<string> subscriptions,
+        IReadOnlySet<string>? targets = null, IReadOnlySet<string>? providers = null)
     {
         lock (_gate)
         {
@@ -19,6 +20,16 @@ public sealed partial class RuleBook
             {
                 var terminal = result.FindIndex(r => r.SubscriptionId == rule.SubscriptionId && r.Kind == RouteKind.Native && r.Value == "MATCH");
                 if (terminal >= 0) result.Insert(terminal, rule); else result.Add(rule);
+            }
+            for (var i = 0; i < result.Count; i++)
+            {
+                var rule = result[i];
+                if (targets is not null && rule.Action == RouteAction.Group && rule.TargetId is { } target && !targets.Contains(target))
+                    rule = rule with { Action = RouteAction.Reject, TargetId = null, Modified = true };
+                if (providers is not null && rule.Kind == RouteKind.Native &&
+                    System.Text.RegularExpressions.Regex.Matches(rule.Value, @"(?:^|[,(])RULE-SET,([^,)]+)").Any(m => !providers.Contains(m.Groups[1].Value)))
+                    rule = rule with { Enabled = false, Modified = true };
+                result[i] = rule;
             }
             if (!State.Rules.SequenceEqual(result)) Commit(State with { Rules = result.ToArray() });
         }

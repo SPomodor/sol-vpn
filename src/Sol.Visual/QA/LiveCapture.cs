@@ -88,9 +88,10 @@ public sealed partial class MainWindow
                 await CaptureAsync(Path.Combine(directory, $"{theme}-rule-group-dialog.png"), _activeDialog);
                 _activeDialog.Hide();await ruleDialog;
             }
+            await VerifySubscriptionDeletionAsync(importedGroup.Id, directory);
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button and rule group-target dialog verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; imported groups/rules, actual member tile invocation, search, collapse/navigation state, actual dialog Save button, rule group-target dialog and actual subscription deletion confirmation with dependent copied group verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -157,5 +158,26 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Search did not reveal matching group members.");
         search.Text = "";await Task.Delay(50);
         _visibleProxyGroups["$root"].IsExpanded = false;
+    }
+
+    private async Task VerifySubscriptionDeletionAsync(string groupId, string directory)
+    {
+        var group = Model.ProxyGroups.Single(g => g.Id == groupId);
+        var source = Model.Subscriptions.Single(s => s.Id == group.SubscriptionId);
+        await Model.SaveProxyGroupAsync(new("qa-delete-copy", "Копия для удаления", Sol.Core.Profiles.ProxyGroupKind.Select, group.Members));
+        Model.Page = "servers";_serversTab = "Подписки";RefreshPage();await Task.Delay(100);
+        var row = VisualElements<Microsoft.UI.Xaml.Controls.ListViewItem>(_pageHost).FirstOrDefault(item =>
+            VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(item).Any(text => text.Text == source.Name))
+            ?? throw new InvalidOperationException("Subscription row missing.");
+        var delete = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(row, button => button.Content?.ToString() == "Удалить")!;
+        void Invoke(Microsoft.UI.Xaml.Controls.Button button) => ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)
+            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button).GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+        Invoke(delete);await Task.Delay(100);
+        var dialog = _activeDialog ?? throw new InvalidOperationException("Deletion confirmation missing.");
+        await CaptureAsync(Path.Combine(directory, "subscription-delete-confirm.png"), dialog);
+        Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(dialog, button => button.Name == "PrimaryButton")!);
+        for (var i = 0; i < 100 && (Model.IsBusy || Model.Subscriptions.Any(s => s.Id == source.Id)); i++) await Task.Delay(20);
+        if (Model.Subscriptions.Any(s => s.Id == source.Id) || !Model.ProxyGroups.Single(g => g.Id == "qa-delete-copy").Members.SequenceEqual(new[] { "REJECT" }))
+            throw new InvalidOperationException("Confirmed subscription deletion failed to preserve and repair its copied group.");
     }
 }

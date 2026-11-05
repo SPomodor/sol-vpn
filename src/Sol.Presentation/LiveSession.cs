@@ -72,17 +72,12 @@ public sealed partial class ShellViewModel
         DeleteSubscriptionCommand = Command.FromAsync(value => RunLiveAsync(async () =>
         {
             if (value is not SubscriptionInfo subscription) return;
-            var targets = catalog.State.Profiles.Where(p => p.SubscriptionId == subscription.Id).Select(p => p.Id)
-                .Concat(catalog.State.Groups.Where(g => g.SubscriptionId == subscription.Id).Select(g => g.Id)).ToHashSet();
-            var providerNames = catalog.State.RuleProviders.Where(p => p.SubscriptionId == subscription.Id).Select(p => p.EngineName).ToArray();
-            if (rules.State.Rules.Any(r => r.SubscriptionId != subscription.Id && (r.TargetId is not null && targets.Contains(r.TargetId) ||
-                r.Kind == RouteKind.Native && providerNames.Any(name => r.Value.Contains(name, StringComparison.Ordinal)))))
-                throw new InvalidOperationException("Другие правила используют группы или наборы этой подписки. Сначала измените эти правила.");
-            if (Connected && (catalog.State.Profiles.Any(p => p.SubscriptionId == subscription.Id && p.Id == connection.Snapshot.ActiveProfileId) ||
-                catalog.State.Groups.Any(g => g.SubscriptionId == subscription.Id && g.Id == connection.Snapshot.ActiveProfileId)))
-                throw new InvalidOperationException("Сначала отключите VPN или выберите сервер другой подписки.");
+            if (Connected) await connection.DisconnectAsync(_lifetime.Token);
             await catalog.DeleteAsync(subscription.Id, _lifetime.Token);
-        }), ReportError, () => CanConfigure);
+            ReconcileImportedRules(fail: true);SyncRules();
+            if (SelectedSubscriptionId == subscription.Id) SelectedSubscriptionId = null;
+            Notice("Подписка удалена. Её серверы исключены из групп; опустевшие группы и правила без назначения блокируют трафик.");
+        }), ReportError, () => IsReady && !IsBusy && !IsAutoRunning);
         RefreshCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
             var count = 0;

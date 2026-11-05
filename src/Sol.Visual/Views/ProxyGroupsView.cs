@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             var next = string.Join('\n', Model.Profiles.Select(p => p.Id + ":" + p.Name).Concat(Model.ProxyGroups.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + string.Join('|', g.Members))));
             if (next == structure) return;
             structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();
-            if (Model.Profiles.Count == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
+            if (Model.Profiles.Count == 0 && Model.ProxyGroups.Count == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
             cards.Children.Add(ProxyGroupCard(null, Model.ProxyGroups.Count == 0));
             foreach (var group in Model.ProxyGroups)
                 cards.Children.Add(ProxyGroupCard(group.Id, group.Id == Model.SelectedGroupId || group == Model.ProxyGroups.First()));
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
     {
         var key = id ?? "$root";
         ProxyGroup? Group() => Model.ProxyGroups.FirstOrDefault(g => g.Id == id);
-        var title = Text("", "FieldTitle");title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var title = Text("", "FieldTitle");title.FontSize = 18;title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
         var badge = Text("", "Caption");badge.FontSize = 10;
         var type = new Border { Style = Style("RuleBadge"), Child = badge, Padding = new(5, 1, 5, 1), CornerRadius = new(3), VerticalAlignment = VerticalAlignment.Center };
         var titles = new Grid { ColumnSpacing = 8 };
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
             var options = Icon("\uE712", "Действия с группой", () => { });options.Flyout = menu;controls.Children.Add(options);
             WatchElement(options, Model, () => options.IsEnabled = !_preview && Model.CanConfigure);
         }
-        var header = new Grid { ColumnSpacing = 12, MinHeight = 38, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var header = new Grid { ColumnSpacing = 12, MinHeight = 50, HorizontalAlignment = HorizontalAlignment.Stretch };
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });header.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.Children.Add(icon);header.Children.Add(text);Grid.SetColumn(text, 1);header.Children.Add(controls);Grid.SetColumn(controls, 2);
         expander.Header = header;
@@ -198,10 +198,10 @@ public sealed partial class MainWindow
                 catch (Exception error) { Model.ReportOperationError(error); }
             });
             choose.Name = "ProxyMemberTile";choose.Tag = surface.Tag;choose.Style = Style("SubtleButtonStyle");
-            choose.Padding = new(14, 8, 2, 8);choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            choose.Padding = new(14, 4, 2, 4);choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             choose.HorizontalAlignment = HorizontalAlignment.Stretch;choose.VerticalAlignment = VerticalAlignment.Stretch;choose.Content = labels;content.Children.Add(choose);
         }
-        else { labels.Margin = new(14, 8, 2, 8);content.Children.Add(labels); }
+        else { labels.Margin = new(14, 4, 2, 4);content.Children.Add(labels); }
         var latency = Text("", "Caption");latency.FontSize = 12;
         var gauge = new FontIcon { Glyph = "\uE9D9", FontSize = 14 };
         var ping = Button("", async () => { if (!_preview) await Model.CheckServerPingsAsync(Model.GroupProfileIds(memberId)); });

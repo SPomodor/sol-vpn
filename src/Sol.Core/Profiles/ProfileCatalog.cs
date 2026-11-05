@@ -98,9 +98,14 @@ public sealed partial class ProfileCatalog
         var remaining = state.Profiles.Where(p => p.SubscriptionId != id).ToArray();
         var ids = remaining.Select(p => p.Id).ToHashSet();
         var removed = state.Groups.Where(g => g.SubscriptionId == id).Select(g => g.Id).Concat(state.Profiles.Where(p => p.SubscriptionId == id).Select(p => p.Id)).ToHashSet();
-        if (state.Groups.Any(g => g.SubscriptionId != id && g.Members.Any(removed.Contains))) throw new InvalidOperationException("Серверы подписки используются другими группами. Сначала измените эти группы.");
+        var groups = state.Groups.Where(g => g.SubscriptionId != id).Select(g =>
+        {
+            var members = g.Members.Where(m => !removed.Contains(m)).ToArray();
+            if (members.Length == 0) members = ["REJECT"];
+            return g with { Members = members, SelectedMemberId = members.Contains(g.SelectedMemberId ?? "") ? g.SelectedMemberId : members[0] };
+        }).ToArray();
         return state with { Profiles = remaining, Subscriptions = state.Subscriptions.Where(s => s.Id != id).ToArray(),
-            Groups = state.Groups.Where(g => g.SubscriptionId != id).ToArray(), ImportedRules = state.ImportedRules.Where(r => r.SubscriptionId != id).ToArray(),
+            Groups = groups, ImportedRules = state.ImportedRules.Where(r => r.SubscriptionId != id).ToArray(),
             RuleProviders = state.RuleProviders.Where(p => p.SubscriptionId != id).ToArray(), SelectedGroupId = removed.Contains(state.SelectedGroupId ?? "") ? null : state.SelectedGroupId,
             Favorites = state.Favorites.Where(ids.Contains).ToArray(), SelectedId = state.SelectedId is { } selected && ids.Contains(selected) ? selected : remaining.FirstOrDefault()?.Id };
     }, token);

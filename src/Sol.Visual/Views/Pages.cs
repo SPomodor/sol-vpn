@@ -102,7 +102,7 @@ public sealed partial class MainWindow
             return Row(Label(sub.Name, $"{sub.ExpiryDescription}\n{sub.Count} серверов · Обновлено {sub.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm}"), Actions(
                 Command("Обновить", Model.RefreshSubscriptionCommand, sub),
                 Button("Изменить", () => _ = SubscriptionDialogAsync(sub)),
-                Button("Удалить", async () => { if (await ConfirmAsync("Удалить подписку?", "Её серверы будут удалены с этого устройства.")) Model.DeleteSubscriptionCommand.Execute(sub); })));
+                Button("Удалить", async () => { if (await ConfirmAsync("Удалить подписку?", "Её серверы и исходные правила будут удалены. Копии групп сохранятся без этих серверов; опустевшие группы будут блокировать трафик. Правила с удалёнными наборами будут выключены. Подключённый VPN SOL будет отключён.")) Model.DeleteSubscriptionCommand.Execute(sub); })));
         });
         list.Name = "SubscriptionsList";list.SelectionMode = ListViewSelectionMode.Single;
         list.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);

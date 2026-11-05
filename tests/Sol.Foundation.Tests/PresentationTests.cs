@@ -38,12 +38,13 @@ public sealed class PresentationTests : IDisposable
         public ControllerAccess? Controller => null;
         public IReadOnlyList<string> RecentLogs => [];
         public Func<ConnectionRequest, Task>? SwitchHandler;
+        public int Disconnects;
         public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
         { Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => SwitchHandler?.Invoke(request) ?? ConnectAsync(request, false, token);
         public Task ReconnectAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
         public Task DisconnectAsync(CancellationToken token = default)
-        { Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
+        { Disconnects++;Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -229,6 +230,38 @@ public sealed class PresentationTests : IDisposable
         model.SaveRulesYaml(yaml, yaml, model.RulesRevision);
         await model.UpdateSubscriptionAsync(source, PolicyImportTests.Configuration, source.Name);
         Assert.Equal(5, model.Rules.Count);Assert.Equal(4, model.ProxyGroups.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubscriptionDeletionPrunesCopiedGroupsAndRepairsRulesWithOrWithoutAnActiveConnection(bool connected)
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, connection, new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync(PolicyImportTests.Configuration, "Remove");var source = model.Subscriptions.Single();
+        var oldGroup = catalog.State.Groups.First();var oldProfile = catalog.State.Profiles.First();var provider = catalog.State.RuleProviders.Single();
+        await model.ImportAsync("socks5://127.0.0.1:10003#Keep", "Keep");
+        var keep = catalog.State.Profiles.Single(p => p.SubscriptionId != source.Id);
+        await model.SaveProxyGroupAsync(new("copy", "Copy", ProxyGroupKind.Select, [oldGroup.Id, oldProfile.Id], SelectedMemberId: oldGroup.Id));
+        await model.SaveProxyGroupAsync(new("mixed", "Mixed", ProxyGroupKind.Fallback, [oldProfile.Id, keep.Id]));
+        rules.SaveRule(new("custom-target", RouteKind.Domain, "private.example", RouteAction.Group, TargetId: oldGroup.Id));
+        rules.SaveRule(new("custom-provider", RouteKind.Native, "RULE-SET," + provider.EngineName, RouteAction.Reject));
+        await catalog.SelectGroupAsync("copy");model.SelectedSubscriptionId = source.Id;
+        if (connected) { model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;Assert.True(model.Connected);model.AllowLiveConfiguration = false; }
+        model.DeleteSubscriptionCommand.Execute(source);await model.DeleteSubscriptionCommand.Execution;
+        Assert.Equal(connected ? 1 : 0, connection.Disconnects);Assert.False(model.Connected);
+        Assert.DoesNotContain(catalog.State.Subscriptions, s => s.Id == source.Id);Assert.Single(catalog.State.Profiles);
+        Assert.Equal(new[] { "REJECT" }, catalog.State.Groups.Single(g => g.Id == "copy").Members);
+        Assert.Equal("REJECT", catalog.State.Groups.Single(g => g.Id == "copy").SelectedMemberId);
+        Assert.Equal(new[] { keep.Id }, catalog.State.Groups.Single(g => g.Id == "mixed").Members);
+        Assert.Empty(catalog.State.RuleProviders);Assert.DoesNotContain(rules.State.Rules, r => r.SubscriptionId == source.Id);
+        Assert.Equal(RouteAction.Reject, rules.State.Rules.Single(r => r.Id == "custom-target").Action);
+        Assert.False(rules.State.Rules.Single(r => r.Id == "custom-provider").Enabled);Assert.Null(model.SelectedSubscriptionId);
+        new ProtectedProfileCatalogStore(_directory).Load().Value.Validate();
+        Sol.Infrastructure.Mihomo.MihomoConfiguration.Compose(catalog.State.Profiles, keep.Id, new(19090, 19091, new string('s', 64)), rules.State.Rules, [], catalog.State.Groups, "copy", []);
     }
 
     [Fact]
