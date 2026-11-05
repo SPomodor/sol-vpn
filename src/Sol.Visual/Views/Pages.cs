@@ -124,7 +124,7 @@ public sealed partial class MainWindow
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
             LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? $"Правил: {Model.RulesView.Cast<object>().Count()}" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"),
-            Live(() => Model.AutoPreferVpn ? "AUTO. Приоритет VPN; если он выключен — zapret." : "AUTO. Приоритет zapret; если он выключен — VPN.", "Caption"));
+            Live(() => Model.AutoPreferVpn ? "Для правил с zapret: приоритет выбранного прокси; если VPN выключен — zapret." : "Для правил с zapret: приоритет zapret; если он выключен — выбранный прокси.", "Caption"));
     }
     private FrameworkElement Dpi()
     {

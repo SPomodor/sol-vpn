@@ -131,13 +131,6 @@ public sealed partial class MainWindow
         filter.TextChanged += (_, _) => { _proxyGroupSearches[key] = filter.Text;shown = 60;RenderMembers(); };
         more.Click += (_, _) => { shown += 60;RenderMembers(); };
         controls.Children.Add(Icon("\uE721", "Поиск в группе", () => { filter.Visibility = filter.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;expander.IsExpanded = true;if (filter.Visibility == Visibility.Visible) filter.Focus(FocusState.Programmatic); }));
-        Button? use = null;
-        if (id is not null)
-        {
-            use = Icon("\uE81D", "Использовать группу для VPN", async () =>
-            { try { await Model.ChooseProxyGroupAsync(id); } catch (Exception error) { Model.ReportOperationError(error); } });
-            controls.Children.Add(use);
-        }
         var ping = Icon("\uE9D9", "Проверить задержку серверов группы", async () => { if (!_preview) await Model.CheckServerPingsAsync(id is null ? standaloneMembers ?? Model.ScopedProfiles.Select(p => p.Id).ToArray() : Model.GroupProfileIds(id)); });
         controls.Children.Add(ping);
         if (id is not null)
@@ -188,7 +181,6 @@ public sealed partial class MainWindow
             current.Text = standaloneMembers is not null && !standaloneMembers.Contains(Model.CurrentGroupMember(null) ?? "") ? $"Серверов: {standaloneMembers.Length}" : Model.GroupCurrentLabel(id);
             if (Model.MergeSubscriptions && group?.SubscriptionId is { } origin) current.Text = Model.Subscriptions.FirstOrDefault(s => s.Id == origin)?.Name + " · " + current.Text;
             ToolTipService.SetToolTip(text, title.Text + "\n" + current.Text + (group?.SubscriptionId is { } source ? "\n" + Model.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name : ""));
-            if (use is not null) { use.IsEnabled = !_preview && Model.CanConfigure;((FontIcon)use.Content).Glyph = Model.SelectedGroupId == id ? "\uE73E" : "\uE81D"; }
             ping.IsEnabled = !_preview && (!Model.IsPingingServers || id is null);
             if (expander.IsExpanded || Model.Search.Length > 0 || Model.FavoritesOnly || Model.SelectedSubscriptionId is not null || filters is not null) RenderMembers();
         });
@@ -217,8 +209,6 @@ public sealed partial class MainWindow
                     if (groupId is not null)
                     {
                         await Model.ChooseGroupMemberAsync(groupId, memberId);
-                        if (Model.ProxyGroups.FirstOrDefault(g => g.Id == groupId)?.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase) == true && Model.SelectedGroupId != groupId)
-                            await Model.ChooseProxyGroupAsync(groupId);
                     }
                     else if (ChildGroup() is not null) await Model.ChooseProxyGroupAsync(memberId);
                     else if (Model.Profiles.FirstOrDefault(p => p.Id == memberId) is { } profile)

@@ -13,6 +13,41 @@ namespace Sol.Engine.Tests;
 public sealed partial class EngineLifecycleTests
 {
     [Fact]
+    public async Task RealCoreAppliesCombinedGroupAndServerRulesWithoutRestartOrSystemAccess()
+    {
+        var settings = new UserPreferences { ControllerPort = FreePort(), MixedPort = FreePort() };
+        while (settings.ControllerPort == settings.MixedPort) settings = settings with { MixedPort = FreePort() };
+        var data = JsonSerializer.SerializeToElement(new { type = "socks5", server = "127.0.0.1", port = 9 });
+        ProxyProfile[] profiles = [new("one", "source", "One", data), new("two", "source", "Two", data)];
+        ProxyGroup[] groups = [new("sub", "SUB", ProxyGroupKind.Select, ["one", "two"], "source"),
+            new("main", "PROXY", ProxyGroupKind.Select, ["sub", "one"], "source")];
+        var state = new ProfileCatalogState { Profiles = profiles, Groups = groups, SelectedId = "one" };
+        var rule = new RouteRule("site", RouteKind.Domain, "combined.example", RouteAction.Group, TargetId: "sub", UseZapret: true);
+        var request = new ConnectionRequest(profiles, "one", CaptureMode.LocalOnly, false, true, true, [rule], [], groups, state.PrimaryGroupId());
+        using var diagnostics = new MihomoDiagnostics();using var control = new MihomoControl();
+        await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
+        var proxy = new SystemProxyCoordinator(new NoSystemAccess(), new EmptyJournal(), new(Guid.NewGuid(), 0, DateTimeOffset.UtcNow), _ => false);
+        await using var connection = new MihomoConnectionService(engine, control, proxy, () => settings, () => false);
+        await connection.ConnectAsync(request, false, default);var pid = engine.Snapshot.ProcessId;
+        var access = connection.Controller!;
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access.Secret);
+        using (var primary = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{access.Port}/proxies/PROXY")))
+            Assert.Equal("SOL-G-main", primary.RootElement.GetProperty("now").GetString());
+        foreach (var target in new[] { "sub", "two" })
+        foreach (var preferVpn in new[] { false, true })
+        {
+            request = request with { PreferVpn = preferVpn, Rules = [rule with { TargetId = target }] };
+            await connection.SwitchAsync(request, default);
+            var expected = !preferVpn ? "DIRECT" : target == "sub" ? "SOL-G-sub" : "SOL-two";
+            using var table = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.1:{access.Port}/rules"));
+            var applied = table.RootElement.GetProperty("rules").EnumerateArray().Single(r => r.GetProperty("payload").GetString() == "combined.example");
+            Assert.Equal(expected, applied.GetProperty("proxy").GetString());Assert.Equal(pid, engine.Snapshot.ProcessId);
+        }
+        await connection.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task RealCoreReloadsRulesAndGroupSelectionsWithoutChangingPidAndKeepsOldConfigOnFailure()
     {
         var settings = new UserPreferences { ControllerPort = FreePort(), MixedPort = FreePort() };

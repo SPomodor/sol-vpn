@@ -17,7 +17,7 @@ public sealed partial class ShellViewModel
         SelectedSubscriptionId = Subscriptions.FirstOrDefault(s => s.Id == (groupSource ?? Selected?.SubscriptionId))?.Id ?? Subscriptions.FirstOrDefault()?.Id;
     }
     public BulkObservableCollection<ProxyGroup> ProxyGroups { get; } = [];
-    public string? SelectedGroupId => _catalog?.State.SelectedGroupId;
+    public string? SelectedGroupId => _catalog?.State.PrimaryGroupId();
     private readonly Dictionary<string, ProxyRuntime> _proxyRuntime = [];
     private bool _readingProxyRuntime;
     private int _proxyRuntimeRevision;
@@ -83,7 +83,8 @@ public sealed partial class ShellViewModel
     public string TargetName(string id) => ProxyGroups.FirstOrDefault(g => g.Id == id)?.Name ?? Profiles.FirstOrDefault(p => p.Id == id)?.Name ?? id;
     public RuleActionChoice[] GroupRuleActions(string? existing = null)
     {
-        var choices = ProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, "Группа: " + g.Name)).ToList();
+        var choices = ScopedProxyGroups.Select(g => new RuleActionChoice("group:" + g.Id, "Группа: " + g.Name))
+            .Concat(ScopedProfiles.Select(p => new RuleActionChoice("group:" + p.Id, "Сервер: " + p.Name))).ToList();
         if (existing?.StartsWith("group:", StringComparison.Ordinal) == true && !choices.Any(c => c.Value == existing))
             choices.Add(new(existing, "Назначение: " + TargetName(existing[6..])));
         return choices.ToArray();
@@ -141,11 +142,22 @@ public sealed partial class ShellViewModel
     {
         if (_catalog is null || !CanConfigure) return;
         var previous = _catalog.State.Groups.First(g => g.Id == groupId).SelectedMemberId;
+        var previousGroup = _catalog.State.SelectedGroupId;var previousProfile = _catalog.State.SelectedId;
         await RunLiveAsync(async () =>
         {
             await _catalog.SelectGroupMemberAsync(groupId, memberId, _lifetime.Token);
+            var group = _catalog.State.Groups.First(g => g.Id == groupId);var source = group.SubscriptionId;
+            var activeSource = _catalog.State.Groups.FirstOrDefault(g => g.Id == SelectedGroupId)?.SubscriptionId ?? Selected?.SubscriptionId;
+            if (source is not null && source != activeSource && (!MergeSubscriptions || group.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase)))
+                await _catalog.SelectGroupAsync(groupId, _lifetime.Token);
             try { if (Connected) await _connection!.SwitchAsync(BuildRequest(), _lifetime.Token); }
-            catch { if (previous is not null) await _catalog.SelectGroupMemberAsync(groupId, previous, _lifetime.Token);throw; }
+            catch
+            {
+                if (previous is not null) await _catalog.SelectGroupMemberAsync(groupId, previous, _lifetime.Token);
+                if (previousGroup is not null) await _catalog.SelectGroupAsync(previousGroup, _lifetime.Token);
+                else if (previousProfile is not null) await _catalog.SelectAsync(previousProfile, _lifetime.Token);
+                throw;
+            }
         });
     }
 }

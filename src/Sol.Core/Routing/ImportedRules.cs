@@ -25,7 +25,7 @@ public sealed partial class RuleBook
             {
                 var rule = result[i];
                 if (targets is not null && rule.Action == RouteAction.Group && rule.TargetId is { } target && !targets.Contains(target))
-                    rule = rule with { Action = RouteAction.Reject, TargetId = null, Modified = true };
+                    rule = rule with { Action = RouteAction.Reject, TargetId = null, Modified = true, UseZapret = false };
                 if (providers is not null && rule.Kind == RouteKind.Native &&
                     System.Text.RegularExpressions.Regex.Matches(rule.Value, @"(?:^|[,(])RULE-SET,([^,)]+)").Any(m => !providers.Contains(m.Groups[1].Value)))
                     rule = rule with { Enabled = false, Modified = true };

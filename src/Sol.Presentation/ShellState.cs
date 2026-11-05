@@ -110,7 +110,7 @@ public sealed partial class ShellViewModel : IRulesListModel
     public void DeleteDomainSet(string name){if(!_demo){(_ruleBook??throw new InvalidOperationException("Данные не загружены.")).DeleteSet(name);return;}var existing=DomainSets.FirstOrDefault(set=>set.Name==name);if(existing!=null)DomainSets.Remove(existing);}
     public SiteRule? GetEditableRule(string id)=>_ruleBook is not null ? EditableCoreRule(id) : _rules.GetValueOrDefault(id);
     public void ResetEditableRule(string id) { if (_catalog?.State.ImportedRules.FirstOrDefault(r => r.Id == id) is { } source) _ruleBook!.ResetImportedRule(source); }
-    public void SaveSingleConditionRule(string? id,RuleValueKind kind,string value,string direction,int conditionIndex=0)
+    public void SaveSingleConditionRule(string? id,RuleValueKind kind,string value,string direction,int conditionIndex=0,bool useZapret=false)
     {
         if (!_demo)
         {
@@ -118,32 +118,32 @@ public sealed partial class ShellViewModel : IRulesListModel
             var previous = book.State.Rules.FirstOrDefault(rule => rule.Id == id);
             book.SaveRule(new(id ?? Guid.NewGuid().ToString("N"), CoreKind(kind), value.Trim(), CoreAction(direction), previous?.Enabled ?? true,
                 TargetId: direction.StartsWith("group:", StringComparison.Ordinal) ? direction[6..] : null,
-                SubscriptionId: previous?.SubscriptionId, NoResolve: previous?.NoResolve ?? false));
+                SubscriptionId: previous?.SubscriptionId, NoResolve: previous?.NoResolve ?? false, UseZapret: useZapret));
             return;
         }
         if(string.IsNullOrWhiteSpace(value))throw new InvalidOperationException("Введите значение.");
         id??=Guid.NewGuid().ToString("N");var encoded=kind switch{RuleValueKind.Process=>"process:",RuleValueKind.Ip=>"ip:",RuleValueKind.FullDomain=>"full:",RuleValueKind.Geosite=>"geosite:",RuleValueKind.CustomGeosite=>"sol-set:",RuleValueKind.Keyword=>"keyword:",RuleValueKind.Geoip=>"geoip:",_=>"domain:"};
-        var data=new SiteRule(id,value,[encoded+value],direction,true);_rules[id]=data;
+        var data=new SiteRule(id,value,[encoded+value],direction,true,UseZapret:useZapret);_rules[id]=data;
         var existing=Rules.FirstOrDefault(rule=>rule.Id==id);var index=existing==null?Rules.Count:Rules.IndexOf(existing);if(existing!=null)Rules.Remove(existing);
         RuleRow row=null!;row=new(){Id=id,Name=value,
             Badge=kind switch { RuleValueKind.Domain=>"DOMAIN", RuleValueKind.FullDomain=>"FULL", RuleValueKind.Geosite=>"GEOSITE", RuleValueKind.CustomGeosite=>"НАБОР", RuleValueKind.Keyword=>"KEYWORD", RuleValueKind.Geoip=>"GEOIP", RuleValueKind.Ip=>"IP", RuleValueKind.Process=>"PROCESS", _=>"ПРАВИЛО" },
-            Direction=direction switch { "vpn"=>"PROXY", "direct"=>"DIRECT", "block"=>"BLOCK", "zapret"=>"ZAPRET", "vpn-zapret"=>"AUTO", _=>direction },MatchSummary=kind+", "+value,Toggle=new Command(_=>{row.Enabled=!row.Enabled;_rules[id]=_rules[id] with{Enabled=row.Enabled};Changed(nameof(Rules));}),Delete=new Command(_=>{Rules.Remove(row);_rules.Remove(id);}),MoveUp=new Command(_=>MoveRuleRelative(id,Rules[Math.Max(0,Rules.IndexOf(row)-1)].Id,false)),MoveDown=new Command(_=>MoveRuleRelative(id,Rules[Math.Min(Rules.Count-1,Rules.IndexOf(row)+1)].Id,true))};Rules.Insert(index,row);
+            Direction=(direction switch { "vpn"=>"PROXY", "direct"=>"DIRECT", "block"=>"BLOCK", "zapret"=>"ZAPRET", "vpn-zapret"=>"PROXY", _=>direction })+(useZapret||direction=="vpn-zapret"?" / ZAPRET":""),MatchSummary=kind+", "+value,Toggle=new Command(_=>{row.Enabled=!row.Enabled;_rules[id]=_rules[id] with{Enabled=row.Enabled};Changed(nameof(Rules));}),Delete=new Command(_=>{Rules.Remove(row);_rules.Remove(id);}),MoveUp=new Command(_=>MoveRuleRelative(id,Rules[Math.Max(0,Rules.IndexOf(row)-1)].Id,false)),MoveDown=new Command(_=>MoveRuleRelative(id,Rules[Math.Min(Rules.Count-1,Rules.IndexOf(row)+1)].Id,true))};Rules.Insert(index,row);
     }
     public void MoveRuleRelative(string id,string target,bool after){if(!_demo){SafeRuleChange(()=>_ruleBook!.Move(id,target,after));return;}var row=Rules.FirstOrDefault(rule=>rule.Id==id);var other=Rules.FirstOrDefault(rule=>rule.Id==target);if(row==null||other==null||row==other)return;Rules.Remove(row);Rules.Insert(Math.Min(Rules.Count,Rules.IndexOf(other)+(after?1:0)),row);}
     private static string KindName(RuleValueKind kind)=>kind switch{RuleValueKind.Geosite=>"GEOSITE",RuleValueKind.FullDomain=>"DOMAIN",RuleValueKind.Process=>"PROCESS-NAME",RuleValueKind.Ip=>"IP-CIDR",RuleValueKind.Geoip=>"GEOIP",RuleValueKind.Keyword=>"DOMAIN-KEYWORD",RuleValueKind.CustomGeosite=>"CUSTOM-GEOSITE",_=>"DOMAIN-SUFFIX"};
-    public string ExportRulesYaml()=>_ruleBook?.Export() ?? "# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action;}))+"\n";
+    public string ExportRulesYaml()=>_ruleBook?.Export() ?? "# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action+(data.UseZapret?"+ZAPRET":"");}))+"\n";
     public int ValidateRulesYaml(string text)=>_ruleBook?.ValidateDocument(text) ?? ParseYaml(text).Count;
     public int SaveRulesYaml(string text,string baseline,Guid? revision=null)
     {
         if(baseline!=ExportRulesYaml())throw new InvalidOperationException("Список изменился. Перечитайте правила.");
         if (_ruleBook is not null) return _ruleBook.SaveDocument(text, revision ?? _ruleBook.Revision);
         var parsed=ParseYaml(text);Rules.Clear();_rules.Clear();
-        foreach(var item in parsed){SaveSingleConditionRule(null,item.Kind,item.Value,item.Action);Rules[^1].Enabled=item.Enabled;}
+        foreach(var item in parsed){SaveSingleConditionRule(null,item.Kind,item.Value,item.Action,useZapret:item.UseZapret);Rules[^1].Enabled=item.Enabled;}
         return parsed.Count;
     }
-    private static List<(RuleValueKind Kind,string Value,string Action,bool Enabled)> ParseYaml(string text)
+    private static List<(RuleValueKind Kind,string Value,string Action,bool Enabled,bool UseZapret)> ParseYaml(string text)
     {
-        var result=new List<(RuleValueKind,string,string,bool)>();var line=0;
+        var result=new List<(RuleValueKind,string,string,bool,bool)>();var line=0;
         foreach(var raw in text.Split('\n'))
         {
             line++;var value=raw.Trim();var enabled=true;
@@ -152,8 +152,10 @@ public sealed partial class ShellViewModel : IRulesListModel
             if(!value.StartsWith('-'))throw new RuleYamlException(line,"Ожидается строка - TYPE,значение,действие");
             var parts=value[1..].Trim().Split(',');if(parts.Length!=3||string.IsNullOrWhiteSpace(parts[1]))throw new RuleYamlException(line,"Ожидается TYPE,значение,действие");
             var kind=parts[0].Trim().ToUpperInvariant() switch{"DOMAIN"=>RuleValueKind.FullDomain,"DOMAIN-SUFFIX"=>RuleValueKind.Domain,"GEOSITE"=>RuleValueKind.Geosite,"GEOIP"=>RuleValueKind.Geoip,"PROCESS-NAME" or "PROCESS-PATH"=>RuleValueKind.Process,"DOMAIN-KEYWORD"=>RuleValueKind.Keyword,"CUSTOM-GEOSITE"=>RuleValueKind.CustomGeosite,"IP-CIDR" or "IP-CIDR6"=>RuleValueKind.Ip,_=>throw new RuleYamlException(line,"Неизвестный тип условия")};
-            var action=parts[2].Trim().ToUpperInvariant() switch{"PROXY"=>"vpn","AUTO"=>"vpn-zapret","DIRECT"=>"direct","ZAPRET"=>"zapret","REJECT" or "BLOCK"=>"block",_=>throw new RuleYamlException(line,"Неизвестное действие")};
-            result.Add((kind,parts[1].Trim(),action,enabled));
+            var target=parts[2].Trim().ToUpperInvariant();var useZapret=target.EndsWith("+ZAPRET",StringComparison.Ordinal);if(useZapret)target=target[..^7];
+            var action=target switch{"PROXY"=>"vpn","AUTO"=>"vpn-zapret","DIRECT"=>"direct","ZAPRET"=>"zapret","REJECT" or "BLOCK"=>"block",_=>throw new RuleYamlException(line,"Неизвестное действие")};
+            if(useZapret && action is not ("vpn" or "vpn-zapret"))throw new RuleYamlException(line,"zapret добавляется к прокси");
+            result.Add((kind,parts[1].Trim(),action,enabled,useZapret));
         }
         return result;
     }

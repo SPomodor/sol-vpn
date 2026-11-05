@@ -144,7 +144,7 @@ public sealed class ZapretService : IZapretService
     private async Task<ZapretOptions> WithRuleHostsAsync(ZapretRequest request, CancellationToken token)
     {
         var explicitHosts = new List<string>();var mixedHosts = new List<string>();
-        foreach (var rule in request.Rules.Where(r => r.Enabled && r.Action is RouteAction.Zapret or RouteAction.Auto))
+        foreach (var rule in request.Rules.Where(r => r.Enabled && (r.Action == RouteAction.Zapret || r.CombinesZapret)))
         {
             // AUTO on IP/process remains a VPN decision; packet host lists cannot express it.
             if (rule.Kind is not (RouteKind.Domain or RouteKind.FullDomain or RouteKind.CustomSet or RouteKind.Geosite))

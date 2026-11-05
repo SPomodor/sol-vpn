@@ -79,12 +79,19 @@ public sealed partial class MainWindow
         var draft = new RuleEditorModel(existing);
         var actions = draft.ActionChoices.Concat(Model.GroupRuleActions(existing?.Direction)).ToArray();
         var action = new ComboBox { Header = "Действие", ItemsSource = actions, SelectedItem = actions.FirstOrDefault(a => a.Value == existing?.Direction) ?? draft.Action, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var combined = new CheckBox { Content = "Использовать также zapret", IsChecked = existing?.UseZapret == true || existing?.Direction == "vpn-zapret" };
+        var combinedHint = Text("", "Caption");
         var conditions = new StackPanel { Spacing = 12 };
         var error = Text("", "Caption");
         var editors = new List<(RuleConditionDraft Draft, ComboBox Kind, AutoSuggestBox Value)>();
         bool DpiAction() => action.SelectedItem is RuleActionChoice selected && ZapretRuleTargets.IsDpiAction(selected.Value);
         void RefreshKinds()
         {
+            var canCombine = action.SelectedItem is RuleActionChoice target && (target.Value == "vpn" || target.Value.StartsWith("group:", StringComparison.Ordinal));
+            combined.Visibility = combinedHint.Visibility = canCombine ? Visibility.Visible : Visibility.Collapsed;
+            combinedHint.Text = combined.IsChecked == true
+                ? "Используется выбранное назначение или zapret — по приоритету из настроек и включённым компонентам. IP, процессы и сложные условия остаются в VPN."
+                : "Галочка добавляет совместную работу с zapret к выбранному прокси, группе или серверу.";
             foreach (var editor in editors)
             {
                 foreach (var item in editor.Kind.Items.Cast<ComboBoxItem>())
@@ -124,7 +131,8 @@ public sealed partial class MainWindow
         }
         AddCondition(draft.Conditions[0]);
         action.SelectionChanged += (_, _) => RefreshKinds();
-        var body = Stack(action, conditions, error);body.MinWidth = 300;
+        combined.Checked += (_, _) => RefreshKinds();combined.Unchecked += (_, _) => RefreshKinds();
+        var body = Stack(action, combined, combinedHint, conditions, error);body.MinWidth = 300;
         if (draft.HasLegacyConditions)
         {
             var legacy = new ComboBox { Header = "Условие для редактирования", ItemsSource = draft.Conditions, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -141,7 +149,7 @@ public sealed partial class MainWindow
             try
             {
                 var values = editors.Select(editor => (editor.Draft.SelectedKind.Kind, editor.Value.Text)).ToArray();
-                Model.SaveSingleConditionRule(existing?.Id, values[0].Kind, values[0].Text, ((RuleActionChoice)action.SelectedItem).Value, draft.Conditions.IndexOf(editors[0].Draft));
+                Model.SaveSingleConditionRule(existing?.Id, values[0].Kind, values[0].Text, ((RuleActionChoice)action.SelectedItem).Value, draft.Conditions.IndexOf(editors[0].Draft), combined.Visibility == Visibility.Visible && combined.IsChecked == true);
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException) { e.Cancel = true;error.Text = ex.Message; }
         };

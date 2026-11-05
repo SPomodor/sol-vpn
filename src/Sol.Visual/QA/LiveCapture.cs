@@ -68,6 +68,7 @@ public sealed partial class MainWindow
             if (Model.SelectedGroupId != importedGroup.Id || !Model.SelectedName.Contains(importedGroup.Name)) throw new InvalidOperationException("Group selection was not persisted/projected.");
             await VerifySubscriptionScopeAsync(directory, importedGroup.SubscriptionId!);
             await VerifyGroupBrowserAsync(importedGroup.Id);
+            await VerifyCombinedRuleDialogAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -95,7 +96,7 @@ public sealed partial class MainWindow
             await VerifyFullStrategyClearAsync(directory);
             if (Model.Connected || Model.ZapretEnabled || Model.TelegramProxyRunning)
                 throw new InvalidOperationException("Live UI reported a connection that was never established.");
-            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; source dropdown isolation, merge settings checkbox and persistence, absence of manual group creation, imported groups/rules, actual member tile invocation, search, collapse/navigation state, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
+            File.WriteAllText(report, "PASS: isolated protected storage; import, favorites, rules, disabled YAML roundtrip, domains, zapret catalogs and argument copies; source dropdown isolation, merge settings checkbox and persistence, absence of manual group creation and explicit VPN activation buttons, combined server rule checkbox/save/reopen and no separate AUTO action, imported groups/rules, actual member tile invocation, search, collapse/navigation state, rule group-target dialog, subscription deletion, full strategy clear cancellation/confirmation and explicit bundled restore without local resurrection verified. Eight pages and group browser at 1160/640/480 in both themes captured. No VPN connection, WinINet/TCP setting change, TUN, driver start or route/DNS mutation was invoked.");
         }
         catch (Exception error) { File.WriteAllText(report, error.ToString()); }
         finally { _exiting = true;Close();Application.Current.Exit(); }
@@ -179,6 +180,8 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Merged list is missing source groups or standalone servers.");
         if (VisualElements<Microsoft.UI.Xaml.Controls.Button>(_pageHost).Any(button => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Создать группу"))
             throw new InvalidOperationException("Manual group creation is still exposed.");
+        if (VisualElements<Microsoft.UI.Xaml.Controls.Button>(_pageHost).Any(button => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Использовать группу для VPN"))
+            throw new InvalidOperationException("Explicit VPN group activation button is still exposed.");
         await CaptureAsync(Path.Combine(directory, "sources-merged.png"), _root);
         Model.Page = "settings";RefreshPage();await Task.Delay(100);
         merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(_pageHost, box => box.Content?.ToString() == "Объединять подписки")!;
@@ -186,6 +189,38 @@ public sealed partial class MainWindow
             .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
         if (Model.MergeSubscriptions || _foundation.Model.Preferences.MergeSubscriptions || Model.SelectedSubscriptionId != sourceId || Model.ScopedProfiles.Length != 2)
             throw new InvalidOperationException("Disabling merge did not restore the selected source.");
+    }
+
+    private async Task VerifyCombinedRuleDialogAsync(string directory)
+    {
+        Model.Page = "rules";RefreshPage();await Task.Delay(100);
+        var pending = RuleDialogAsync();await Task.Delay(150);
+        var dialog = _activeDialog ?? throw new InvalidOperationException("Rule dialog missing.");
+        var target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
+        if (target.Items.Cast<RuleActionChoice>().Any(choice => choice.Label == "AUTO")) throw new InvalidOperationException("Separate AUTO action remains in the editor.");
+        var server = Model.ScopedProfiles.First();
+        target.SelectedItem = target.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "group:" + server.Id);
+        var combined = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(dialog, box => box.Content?.ToString() == "Использовать также zapret")!;
+        if (combined.Visibility != Visibility.Visible) throw new InvalidOperationException("Combined zapret option missing for a server target.");
+        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(combined)
+            .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();
+        Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.AutoSuggestBox>(dialog, box => box.Header?.ToString() == "Значение")!.Text = "combined-qa.example";
+        await CaptureAsync(Path.Combine(directory, "combined-server-rule.png"), dialog);
+        var save = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(dialog, button => button.Name == "PrimaryButton")!;
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(save)
+            .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();await pending;
+        var row = Model.Rules.Single(rule => rule.Name == "combined-qa.example");
+        var persisted = Model.GetEditableRule(row.Id)!;
+        if (!persisted.UseZapret || persisted.Direction != "group:" + server.Id || !row.Direction.EndsWith(" / ZAPRET"))
+            throw new InvalidOperationException("Combined server rule was not saved/projected.");
+        pending = RuleDialogAsync(persisted);await Task.Delay(150);
+        dialog = _activeDialog!;
+        combined = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(dialog, box => box.Content?.ToString() == "Использовать также zapret")!;
+        if (combined.IsChecked != true) throw new InvalidOperationException("Editing lost the combined rule flag.");
+        target = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(dialog, box => box.Header?.ToString() == "Действие")!;
+        target.SelectedItem = target.Items.Cast<RuleActionChoice>().Single(choice => choice.Value == "block");
+        if (combined.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Combined zapret is offered for blocking traffic.");
+        dialog.Hide();await pending;
     }
 
     private async Task VerifyGroupBrowserAsync(string groupId)

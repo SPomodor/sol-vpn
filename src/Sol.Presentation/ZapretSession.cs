@@ -1,5 +1,6 @@
 using Sol.Core.Settings;
 using Sol.Core.Zapret;
+using Sol.Core.Profiles;
 
 namespace Sol.Presentation;
 
@@ -114,7 +115,7 @@ public sealed partial class ShellViewModel
         System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
         {
             if (_syncZapret) return;
-            var affectsEngine = args.PropertyName is nameof(SelectedZapretPreset) or nameof(ZapretQuic) or nameof(ZapretVoice) or nameof(ZapretGlobal) or nameof(AutoPreferVpn);
+            var affectsEngine = args.PropertyName is nameof(SelectedZapretPreset) or nameof(ZapretQuic) or nameof(ZapretVoice) or nameof(ZapretGlobal) or nameof(AutoPreferVpn) or nameof(MergeSubscriptions);
             if (!affectsEngine && args.PropertyName is not (nameof(AutoUpdateFlowsealCatalog) or nameof(AutoUpdateAsterlikeCatalog) or nameof(AutoUpdateNoobCatalog) or nameof(FastStrategyCheck) or nameof(ScopeBoth) or nameof(ScopeYouTube) or nameof(ScopeDiscord))) return;
             try
             {
@@ -149,8 +150,13 @@ public sealed partial class ShellViewModel
         }, ReportError, () => !ZapretEnabled && !IsAutoRunning);
     }
     private ProbeScope CurrentProbeScope => ScopeBoth ? ProbeScope.Both : ScopeYouTube ? ProbeScope.YouTube : ProbeScope.Discord;
-    private ZapretRequest BuildZapretRequest() => new(new(SelectedZapretPreset.Id, ZapretQuic, ZapretVoice, ZapretGlobal, AutoPreferVpn: AutoPreferVpn),
-        _stableVpnConnected, _ruleBook!.State.Rules, _ruleBook.State.DomainSets);
+    private ZapretRequest BuildZapretRequest()
+    {
+        var state = _catalog!.State;
+        var source = state.ActiveSubscriptionId() ?? "";
+        var rules = SubscriptionPolicyScope.Create(state, _ruleBook!.State.Rules, MergeSubscriptions, source).Rules;
+        return new(new(SelectedZapretPreset.Id, ZapretQuic, ZapretVoice, ZapretGlobal, AutoPreferVpn: AutoPreferVpn), _stableVpnConnected, rules, _ruleBook.State.DomainSets);
+    }
     private void RequestZapretRefresh() { _zapretRevision++;if (ZapretEnabled && !IsAutoRunning) _refreshZapret?.Execute(null); }
     private void RefreshPresets(string? selected = null)
     {

@@ -77,11 +77,11 @@ public static class MihomoConfiguration
                     throw new InvalidOperationException("ZAPRET поддерживает только доменные условия.");
                 var action = rule.Action switch
                 {
+                    _ when rule.CombinesZapret && !options.PreferVpn && options.ZapretRunning && rule.SupportsZapret => "DIRECT",
                     RouteAction.Direct => "DIRECT",
                     RouteAction.Zapret => options.ZapretRunning ? "DIRECT" : "REJECT",
                     RouteAction.Reject => "REJECT",
                     RouteAction.Group => Target(rule.TargetId ?? throw new InvalidOperationException("Не задана целевая группа.")),
-                    RouteAction.Auto when !options.PreferVpn && options.ZapretRunning && rule.Kind is (RouteKind.Domain or RouteKind.FullDomain or RouteKind.CustomSet or RouteKind.Geosite) => "DIRECT",
                     _ => "PROXY"
                 };
                 if (rule.Kind == RouteKind.Native)

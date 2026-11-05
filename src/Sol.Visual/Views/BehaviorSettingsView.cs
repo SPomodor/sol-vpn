@@ -25,9 +25,9 @@ public sealed partial class MainWindow
         var modes = new ComboBox { ItemsSource = new[] { "Приоритет VPN", "Приоритет zapret" }, SelectedIndex = Model.AutoPreferVpn ? 0 : 1, MinWidth = 180 };
         modes.SelectionChanged += (_, _) => { if (!_preview) Model.AutoPreferVpn = modes.SelectedIndex == 0; };
         Watch(() => modes.IsEnabled = !_preview && Model.CanEditRules);
-        ToolTipService.SetToolTip(modes, "AUTO в режиме правил. Если работает один компонент, используется он. Если оба — выбранный приоритет. Оба выключены — напрямую.\nzapret поддерживает доменные условия; IP, процессы и сложные условия остаются в VPN, пока он включён.");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(modes, "Приоритет правил AUTO");
-        return Panel(Row(Label("Правила AUTO", "Приоритет, когда включены VPN и обход DPI"), modes));
+        ToolTipService.SetToolTip(modes, "Для правил с галочкой «Использовать также zapret». Если работает один компонент, используется он. Если оба — выбранный приоритет. Оба выключены — напрямую.\nzapret поддерживает доменные условия; IP, процессы и сложные условия остаются в VPN, пока он включён.");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(modes, "Приоритет прокси и zapret");
+        return Panel(Row(Label("Прокси и zapret", "Приоритет для правил с совместной работой"), modes));
     }
     private FrameworkElement SubscriptionBehaviorSettings()
     {

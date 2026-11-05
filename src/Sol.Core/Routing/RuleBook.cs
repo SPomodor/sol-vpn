@@ -47,7 +47,7 @@ public sealed partial class RuleBook
             var old = State.Rules.GroupBy(rule => (rule.Kind, rule.Value, rule.Action)).ToDictionary(g => g.Key, g => new Queue<RouteRule>(g));
             var rules = parsed.Select(rule => old.TryGetValue((rule.Kind, rule.Value, rule.Action), out var matches) && matches.TryDequeue(out var previous)
                 ? rule with { Id = previous.Id, SubscriptionId = previous.SubscriptionId, Modified = previous.Modified ||
-                    previous.SubscriptionId is not null && (rule.Enabled != previous.Enabled || rule.TargetId != previous.TargetId || rule.NoResolve != previous.NoResolve) } : rule).ToArray();
+                    previous.SubscriptionId is not null && (rule.Enabled != previous.Enabled || rule.TargetId != previous.TargetId || rule.NoResolve != previous.NoResolve || rule.UseZapret != previous.UseZapret) } : rule).ToArray();
             var removedSources = State.Rules.Where(r => r.SubscriptionId is not null && !rules.Any(current => current.Id == r.Id)).Select(r => r.Id);
             Commit(State with { Rules = rules, IgnoredImportedRuleIds = State.IgnoredImportedRuleIds.Concat(removedSources).Distinct().ToArray() });
             return rules.Length;

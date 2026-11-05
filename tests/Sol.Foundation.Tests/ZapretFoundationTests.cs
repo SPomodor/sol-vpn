@@ -17,6 +17,32 @@ public sealed class ZapretFoundationTests : IDisposable
     }
 
     [Fact]
+    public void CombinedRulesKeepTheirIndividualGroupOrServerWhenVpnIsPreferredOrZapretIsOff()
+    {
+        var imported = new ProxyImporter().Parse("socks5://127.0.0.1:9#test")[0];
+        Sol.Core.Profiles.ProxyProfile[] profiles = [new("one", "source", "One", imported.Parameters), new("two", "source", "Two", imported.Parameters)];
+        Sol.Core.Profiles.ProxyGroup[] groups = [new("sub", "SUB", Sol.Core.Profiles.ProxyGroupKind.Select, ["one", "two"])];
+        RouteRule[] rules = [new("proxy", RouteKind.Domain, "proxy.example", RouteAction.Proxy, UseZapret: true),
+            new("group", RouteKind.Domain, "group.example", RouteAction.Group, TargetId: "sub", UseZapret: true),
+            new("server", RouteKind.Domain, "server.example", RouteAction.Group, TargetId: "two", UseZapret: true),
+            new("ip", RouteKind.Ip, "10.0.0.0/8", RouteAction.Group, TargetId: "two", UseZapret: true),
+            new("plain", RouteKind.Domain, "plain.example", RouteAction.Group, TargetId: "sub")];
+        foreach (var tun in new[] { false, true })
+        foreach (var preferVpn in new[] { false, true })
+        foreach (var running in new[] { false, true })
+        {
+            using var config = JsonDocument.Parse(MihomoConfiguration.Compose(profiles, "one", new(17891, 17890, new string('a', 64), tun, false, preferVpn, running), rules, [], groups));
+            var lines = config.RootElement.GetProperty("rules").EnumerateArray().Select(r => r.GetString()).ToArray();
+            var useDpi = !preferVpn && running;
+            Assert.Equal("DOMAIN-SUFFIX,proxy.example," + (useDpi ? "DIRECT" : "PROXY"), lines[0]);
+            Assert.Equal("DOMAIN-SUFFIX,group.example," + (useDpi ? "DIRECT" : "SOL-G-sub"), lines[1]);
+            Assert.Equal("DOMAIN-SUFFIX,server.example," + (useDpi ? "DIRECT" : "SOL-two"), lines[2]);
+            Assert.Equal("IP-CIDR,10.0.0.0/8,SOL-two,no-resolve", lines[3]);
+            Assert.Equal("DOMAIN-SUFFIX,plain.example,SOL-G-sub", lines[4]);
+        }
+    }
+
+    [Fact]
     public void AllBundledCatalogsBuildTypedArgumentsWithoutExecutingAnything()
     {
         var community = new CommunityZapret(_directory);

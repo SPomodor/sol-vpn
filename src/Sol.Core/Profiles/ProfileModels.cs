@@ -25,6 +25,12 @@ public sealed record ProfileCatalogState
     public Sol.Core.Routing.RouteRule[] ImportedRules { get; init; } = [];
     public RuleProvider[] RuleProviders { get; init; } = [];
     public string? SelectedGroupId { get; init; }
+    public string? ActiveSubscriptionId() => Groups.FirstOrDefault(g => g.Id == SelectedGroupId)?.SubscriptionId ?? Profiles.FirstOrDefault(p => p.Id == SelectedId)?.SubscriptionId;
+    public string? PrimaryGroupId()
+    {
+        var source = ActiveSubscriptionId();
+        return Groups.FirstOrDefault(g => g.SubscriptionId == source && g.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase))?.Id ?? SelectedGroupId;
+    }
     public void Validate()
     {
         if (Profiles is null || Subscriptions is null || Favorites is null || Profiles.Length > 10000 || Subscriptions.Length > 1000)

@@ -36,13 +36,16 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
                 var enabled = !value.StartsWith(Disabled, StringComparison.Ordinal);
                 if (!enabled) value = value[Disabled.Length..];
                 var parsed = ProxyImporter.ParsePolicyRule(value);var target = parsed.Target;
-                var named = groups?.Invoke().Where(g => g.Name == target).ToArray() ?? [];
+                var useZapret = target.EndsWith("+ZAPRET", StringComparison.OrdinalIgnoreCase);
+                if (useZapret) target = target[..^7];
+                var reserved = target.ToUpperInvariant() is "PROXY" or "DIRECT" or "ZAPRET" or "AUTO" or "REJECT" or "BLOCK";
+                var named = reserved ? [] : groups?.Invoke().Where(g => g.Name == target).ToArray() ?? [];
                 var targetId = target.StartsWith("GROUP:", StringComparison.Ordinal) ? target[6..] : named.Length == 1 ? named[0].Id :
                     target is "REJECT-DROP" or "PASS" or "COMPATIBLE" ? target : null;
                 var action = targetId is not null ? RouteAction.Group : target.ToUpperInvariant() switch { "PROXY" => RouteAction.Proxy, "DIRECT" => RouteAction.Direct,
                     "ZAPRET" => RouteAction.Zapret, "AUTO" => RouteAction.Auto, "REJECT" or "BLOCK" => RouteAction.Reject,
                     _ => throw new InvalidOperationException("Неподдерживаемое действие правила.") };
-                result.Add(new(Guid.NewGuid().ToString("N"), parsed.Kind, parsed.Value, action, enabled, TargetId: targetId, NoResolve: parsed.NoResolve));
+                result.Add(new(Guid.NewGuid().ToString("N"), parsed.Kind, parsed.Value, action, enabled, TargetId: targetId, NoResolve: parsed.NoResolve, UseZapret: useZapret));
             }
             (new RoutingState { Rules = result.ToArray() }).Validate();
             return result;
@@ -62,6 +65,7 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
             if (rule.Action == RouteAction.Group && groups?.Invoke().FirstOrDefault(g => g.Id == rule.TargetId) is { } target &&
                 groups().Count(g => g.Name == target.Name) == 1 && !target.Name.Contains(',') && target.Name is not ("PROXY" or "DIRECT" or "REJECT" or "AUTO" or "ZAPRET" or "BLOCK" or "GLOBAL" or "PASS" or "COMPATIBLE"))
                 action = target.Name;
+            if (rule.UseZapret) action += "+ZAPRET";
             var value = (rule.Kind == RouteKind.Native ? rule.Value : $"{kind},{rule.Value}") + "," + action + (rule.NoResolve ? ",no-resolve" : "");
             // YAML quoting must round-trip colons, quotes, hashes and process names.
             var quoted = System.Text.Json.JsonSerializer.Serialize(value);

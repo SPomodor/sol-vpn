@@ -52,6 +52,48 @@ public sealed class PresentationTests : IDisposable
     }
 
     [Fact]
+    public async Task ProxyIsPrimaryWithoutActivationButtonAndRulesCanTargetServersWithZapret()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, connection, new Probe(), a => a(), (_, _) => { });
+        await model.ImportAsync("""
+            proxies:
+            - {name: One, type: socks5, server: 127.0.0.1, port: 10001}
+            - {name: Two, type: socks5, server: 127.0.0.1, port: 10002}
+            proxy-groups:
+            - {name: SUB, type: select, proxies: [One, Two]}
+            - {name: PROXY, type: select, proxies: [SUB, Two]}
+            """, "Configuration");
+        var primary = catalog.State.Groups.Single(g => g.Name == "PROXY");var sub = catalog.State.Groups.Single(g => g.Name == "SUB");
+        Assert.Equal(primary.Id, model.SelectedGroupId);
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.Equal(primary.Id, connection.LastRequest!.SelectedGroupId);
+        await model.ChooseGroupMemberAsync(sub.Id, sub.Members[1]);
+        Assert.Equal(primary.Id, connection.LastRequest!.SelectedGroupId);
+        var server = catalog.State.Profiles.Single(p => p.Name == "Two");
+        Assert.Contains(model.GroupRuleActions(), choice => choice.Value == "group:" + server.Id && choice.Label.StartsWith("Сервер:"));
+        Assert.DoesNotContain(new RuleEditorModel(null).ActionChoices, choice => choice.Value == "vpn-zapret" || choice.Label == "AUTO");
+        model.SaveSingleConditionRule(null, RuleValueKind.Domain, "server.example", "group:" + server.Id, useZapret: true);
+        var saved = Assert.Single(rules.State.Rules);var editable = model.GetEditableRule(saved.Id)!;
+        Assert.Equal(server.Id, saved.TargetId);Assert.True(editable.UseZapret);Assert.Equal("group:" + server.Id, editable.Direction);
+        Assert.Contains("Сервер: Two / ZAPRET", model.Rules.Single().Direction);
+        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Auto));
+        var legacy = model.GetEditableRule("legacy")!;Assert.Equal("vpn", legacy.Direction);Assert.True(legacy.UseZapret);
+        model.SaveSingleConditionRule(legacy.Id, RuleValueKind.Domain, "legacy.example", legacy.Direction, useZapret: legacy.UseZapret);
+        Assert.Equal(RouteAction.Proxy, rules.State.Rules.Single(r => r.Id == "legacy").Action);Assert.True(rules.State.Rules.Single(r => r.Id == "legacy").UseZapret);
+        await model.ImportAsync("proxies:\n- {name: Auto server, type: socks5, server: 127.0.0.1, port: 10003}\nproxy-groups:\n- {name: PROXY, type: url-test, proxies: [Auto server]}", "Automatic source");
+        Assert.Equal(primary.Id, model.SelectedGroupId); // browsing does not switch the running source
+        model.ReconnectCommand.Execute(null);await model.ReconnectCommand.Execution;
+        var automatic = catalog.State.Groups.Single(g => g.Kind == ProxyGroupKind.UrlTest);
+        Assert.Equal(automatic.Id, connection.LastRequest!.SelectedGroupId);Assert.Equal(automatic.SubscriptionId, Assert.Single(connection.LastRequest.Profiles).SubscriptionId);
+        model.MergeSubscriptions = true;
+        await model.ChooseGroupMemberAsync(sub.Id, sub.Members[0]);
+        Assert.Equal(automatic.Id, connection.LastRequest!.SelectedGroupId); // a secondary group used by rules does not replace the main exit
+    }
+
+    [Fact]
     public async Task SourceBrowserIsSeparateFromLiveSelectionAndMergePreferenceSurvivesRestart()
     {
         var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
@@ -64,7 +106,7 @@ public sealed class PresentationTests : IDisposable
         Assert.NotEqual(first, second);Assert.False(model.MergeSubscriptions);
         Assert.Equal("Second", Assert.Single(model.ScopedProfiles).Name);
         model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
-        Assert.Equal(first, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
+        Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
         var requests = connection.Requests;
         model.SelectedSubscriptionId = first;model.SelectedSubscriptionId = second;
         Assert.Equal(requests, connection.Requests); // browsing never changes an active connection
