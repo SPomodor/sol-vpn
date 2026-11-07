@@ -6,6 +6,26 @@ namespace Sol.Visual;
 
 public sealed partial class MainWindow
 {
+    private async Task VerifyDiagnosticExportAsync(string directory)
+    {
+        Model.Page = "telegram";RefreshPage();await Task.Delay(50);
+        if (FindVisual<Button>(_pageHost, button => button.Content?.ToString() == "Копировать диагностику") is not null)
+            throw new InvalidOperationException("Telegram-only diagnostic button remains.");
+        Model.Page = "diagnostics";RefreshPage();await Task.Delay(100);
+        var buttons = VisualElements<Button>(_pageHost).Where(button => button.Content?.ToString() == "Копировать диагностику").ToArray();
+        if (buttons.Length != 1 || !buttons[0].IsEnabled) throw new InvalidOperationException("General diagnostics export is missing or disabled.");
+        var search = FindVisual<TextBox>(_pageHost, box => box.PlaceholderText == "Поиск в журнале")!;
+        search.Text = "__qa_hide_all__";
+        Model.Events.Insert(0, "QA export unfiltered marker");
+        var report = await Model.BuildDiagnosticsReportAsync();
+        if (!report.Contains("QA export unfiltered marker") || !report.Contains("=== Telegram ===") || !report.Contains("=== zapret2 ==="))
+            throw new InvalidOperationException("General diagnostics export is incomplete.");
+        foreach (var secret in new[] { _foundation.Model.Preferences.ControllerSecret, _foundation.Model.Preferences.TelegramSecret, _foundation.Live!.Telegram.SecretHex })
+            if (secret.Length > 0 && report.Contains(secret, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Diagnostic export contains credentials.");
+        search.Text = "";
+        await CaptureAsync(Path.Combine(directory, "general-diagnostics.png"), _root);
+        File.WriteAllText(Path.Combine(directory, "diagnostic-export-result.txt"), "PASS: general export available in Diagnostics only, includes all components and unfiltered journal, secrets hidden. Clipboard preserved; no network capture.");
+    }
     private async Task VerifyDefaultDomainTabsAsync(string directory)
     {
         Model.Page = "domains";RefreshPage();await Task.Delay(100);

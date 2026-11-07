@@ -36,7 +36,7 @@ public sealed class PresentationTests : IDisposable
         public bool HasProxyConflict => false;
         public bool HasProxyRecovery => false;
         public ControllerAccess? Controller => null;
-        public IReadOnlyList<string> RecentLogs => [];
+        public IReadOnlyList<string> RecentLogs { get; set; } = [];
         public Func<ConnectionRequest, Task>? SwitchHandler;
         public int Disconnects;
         public ConnectionRequest? LastRequest;
@@ -49,6 +49,29 @@ public sealed class PresentationTests : IDisposable
         { Disconnects++;Snapshot = new(ConnectionPhase.Disconnected);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task RestoreAsync(CancellationToken token = default) => DisconnectAsync(token);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class BrokenCachedGeo : IGeoDataCatalog
+    {
+        public int Reads;
+        public Task<IReadOnlyList<string>?> GetCachedTagsAsync(bool ip, CancellationToken token)
+        { Reads++;throw new IOException("broken cache"); }
+        public Task<IReadOnlyList<string>> GetTagsAsync(bool ip, bool update, CancellationToken token) => throw new Exception("Export must not download");
+        public Task<IReadOnlyList<GeoDomainEntry>> GetDomainsAsync(string tag, CancellationToken token) => throw new Exception("Export must not resolve domains");
+    }
+
+    [Fact]
+    public async Task DiagnosticExportKeepsEngineLogsWhenGeoCacheIsBrokenWithoutNetworkChanges()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection { RecentLogs = ["engine-only marker"] };
+        var geo = new BrokenCachedGeo();
+        using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, connection, new Probe(), a => a(), (_, _) => { }, geo: geo);
+        var report = await model.BuildDiagnosticsReportAsync();
+        Assert.Contains("engine-only marker", report);Assert.Contains("broken cache", report);
+        Assert.Equal(2, geo.Reads);Assert.Equal(0, connection.Requests);Assert.Equal(0, connection.Disconnects);
     }
 
     [Fact]
@@ -344,7 +367,8 @@ public sealed class PresentationTests : IDisposable
         model.CopyTelegramCommand.Execute(null);await model.CopyTelegramCommand.Execution;
         Assert.Equal(opened, copied);Assert.Equal(telegram.Port, preferences.TelegramPort);
         model.Events.Add("[tg-proxy] test " + telegram.SecretHex);
-        model.CopyTelegramDiagnosticsCommand.Execute(null);await model.CopyTelegramDiagnosticsCommand.Execution;
+        model.ConfigureDiagnostics(text => copied = text, () => preferences);
+        model.CopyDiagnosticsCommand.Execute(null);await model.CopyDiagnosticsCommand.Execution;
         Assert.NotNull(copied);Assert.DoesNotContain(telegram.SecretHex, copied);Assert.Contains("[секрет скрыт]", copied);
         using var client = new System.Net.Sockets.TcpClient();
         await client.ConnectAsync(System.Net.IPAddress.Loopback, telegram.Port);

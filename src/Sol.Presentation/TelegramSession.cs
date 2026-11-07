@@ -5,7 +5,6 @@ namespace Sol.Presentation;
 
 public sealed partial class ShellViewModel
 {
-    public Command CopyTelegramDiagnosticsCommand { get; private set; } = new(_ => { }, () => false);
     private void AttachTelegram(ITelegramProxy telegram, Func<UserPreferences> preferences, Action<UserPreferences> save,
         Func<string, Task>? openUri, Action<string>? copyText)
     {
@@ -69,13 +68,6 @@ public sealed partial class ShellViewModel
         }, ReportError, () => telegram.IsRunning);
         CopyTelegramCommand = copyText is null ? new(_ => { }, () => false) : Command.FromAsync(_ => { EnsureStarted();copyText(telegram.ProxyLink);Notice("Ссылка работающего Telegram-прокси скопирована.");return Task.CompletedTask; }, ReportError);
         OpenTelegramCommand = openUri is null ? new(_ => { }, () => false) : Command.FromAsync(async _ => { EnsureStarted();await openUri(telegram.ProxyLink); }, ReportError);
-        CopyTelegramDiagnosticsCommand = copyText is null ? new(_ => { }, () => false) : Command.FromAsync(_ =>
-        {
-            copyText($"Telegram: {(telegram.IsRunning ? "включён" : "выключен")}, порт {telegram.Port}; VPN: {(Connected ? IsTun ? "TUN" : "прокси" : "выключен")}; zapret: {ZapretEnabled}\n" +
-                string.Join('\n', Events.Where(line => line.Contains("[tg-proxy]", StringComparison.Ordinal)).Take(100).Reverse())
-                    .Replace(telegram.SecretHex, "[секрет скрыт]", StringComparison.OrdinalIgnoreCase));
-            Notice("Диагностика Telegram скопирована без секрета подключения.");return Task.CompletedTask;
-        }, ReportError);
         SyncTelegram();
     }
     private void SyncTelegram()

@@ -58,6 +58,8 @@ public sealed partial class MainWindow : Window
             live.Notice += text => DispatcherQueue.TryEnqueue(() => Model.Notice(text));
         }
         if (_foundation.StartupError is { } startupError) Model.SetStartupError(startupError);
+        Model.ConfigureDiagnostics(value => Infrastructure.Clipboard.SetText(value), () => _foundation.Model.Preferences,
+            () => $"API mihomo: {_foundation.Model.EngineStatus}\nХранилище: {_foundation.Model.StorageStatus}\nСохранение доступно: {_foundation.Model.CanSave}\nПрава администратора: {Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated()}\nОшибка запуска: {_foundation.StartupError ?? "нет"}");
         _root.RequestedTheme = LoadTheme();
         if (Enum.TryParse<ElementTheme>(Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--theme="))?[8..], true, out var previewTheme)) _root.RequestedTheme = previewTheme;
         Content = _root;

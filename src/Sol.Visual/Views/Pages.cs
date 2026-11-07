@@ -228,8 +228,7 @@ public sealed partial class MainWindow
                 Row(TelegramPortInput(), Command("Применить порт", Model.ApplyTelegramPortCommand)), Row(secret, reveal),
                 Actions(Command("Открыть в Telegram", Model.OpenTelegramCommand, accent: true), Command("Копировать ссылку", Model.CopyTelegramCommand)))),
             Panel(Stack(Text("Проверка соединения", "SectionTitle"), Row(Stack(Text("Переписка"), Live(() => Model.TelegramChatResult, "Caption")), Command("Проверить переписку", Model.CheckTelegramChatCommand)),
-                Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)),
-                Actions(Command("Копировать диагностику", Model.CopyTelegramDiagnosticsCommand)))));
+                Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)))));
     }
     private FrameworkElement Diagnostics()
     {
@@ -247,6 +246,7 @@ public sealed partial class MainWindow
         var list = List(log, o => { var text = Text((string)o);text.FontSize = 13;text.FontFamily = new("Consolas");text.IsTextSelectionEnabled = true;text.MaxLines = 6;text.TextTrimming = TextTrimming.CharacterEllipsis;return text; }, 420);
         list.Name = "DiagnosticLogList";list.Height = 420;
         return Page("Диагностика", "Проверка соединения, сообщения компонентов и восстановление сети",
+            Actions(Command("Копировать диагностику", Model.CopyDiagnosticsCommand)),
             new Features.Diagnostics.EngineDiagnosticsView(_foundation.Model),
             Panel(Stack(Live(() => Model.Status, "SectionTitle"), Live(() => Model.Health, "Caption"), Actions(Command("Проверить HTTPS", Model.CheckCommand), Command("Сообщения компонентов", Model.ComponentDiagnosticsCommand)),
                 Button("Восстановить сеть", async () => { if (_preview) return;if (await ConfirmAsync("Восстановить сеть?", "SOL остановит сетевые компоненты и попробует восстановить системный прокси, TUN и изменённые TCP timestamps. Результат появится в журнале.")) Model.RecoverCommand.Execute(null); }))),

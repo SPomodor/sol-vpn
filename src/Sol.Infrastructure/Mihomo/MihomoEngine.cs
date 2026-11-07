@@ -244,20 +244,8 @@ public sealed class MihomoEngine : IMihomoEngine
     {
         if (configuration.Length > 16 * 1024 * 1024) throw new InvalidOperationException("Слишком большая конфигурация ядра.");
         using var document = JsonDocument.Parse(configuration, new() { MaxDepth = 32 });
-        var values = new HashSet<string>(StringComparer.Ordinal) { controllerSecret };
-        string[] keys = ["secret", "password", "uuid", "auth", "auth-str", "private-key", "preshared-key", "pre-shared-key", "token", "username", "url"];
-        void Visit(JsonElement element)
-        {
-            if (element.ValueKind == JsonValueKind.Object)
-                foreach (var property in element.EnumerateObject())
-                {
-                    if (keys.Contains(property.Name) && property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { Length: > 0 } value) values.Add(value);
-                    Visit(property.Value);
-                }
-            else if (element.ValueKind == JsonValueKind.Array) foreach (var item in element.EnumerateArray()) Visit(item);
-        }
-        Visit(document.RootElement);
-        return values.Where(value => value.Length > 0).OrderByDescending(value => value.Length).ToArray();
+        return Sol.Core.Diagnostics.DiagnosticRedactor.SensitiveValues(document.RootElement).Append(controllerSecret)
+            .Where(value => value.Length > 0).Distinct().OrderByDescending(value => value.Length).ToArray();
     }
     private void Publish(EngineSnapshot snapshot) { lock (_stateGate) { Snapshot = snapshot; Changed?.Invoke(snapshot); } }
     public async ValueTask DisposeAsync()
