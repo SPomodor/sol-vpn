@@ -13,12 +13,13 @@ public sealed partial class MainWindow
         var mode = Model.PingMode switch { ServerPingMode.Tcp => "TCP", ServerPingMode.Icmp => "ICMP", _ => "mihomo" };
         var index = Array.FindIndex(ServerPingOptions.PresetUrls.ToArray(), preset => preset.Equals(Model.PingUrl, StringComparison.OrdinalIgnoreCase));
         var target = index switch { 0 => "Google", 1 => "Cloudflare", 2 => "Apple", _ => new Uri(Model.PingUrl).IdnHost };
-        return $"Пинг {mode} | {target} | {Model.PingTimeoutMs / 1000d:0.##} с";
+        return $"{mode} · {target} · ожидание {Model.PingTimeoutMs / 1000d:0.##} с";
     }
     private FrameworkElement ServerPingSettingsPanel()
     {
-        var summary = Live(PingSummary);summary.Name = "PingSettingsSummary";summary.VerticalAlignment = VerticalAlignment.Center;
-        return Panel(Row(summary, Button("Настроить  ›", () => _ = PingSettingsDialogAsync())));
+        var row = SettingRow("Проверка задержки", PingSummary(), Button("Настроить", () => _ = PingSettingsDialogAsync()), "\uE9D9", true);
+        var summary = FindVisual<TextBlock>(row, text => text.Text == PingSummary())!;summary.Name = "PingSettingsSummary";
+        Watch(() => summary.Text = PingSummary());return row;
     }
     private async Task PingSettingsDialogAsync()
     {
@@ -77,13 +78,13 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(minus, "Уменьшить таймаут на полсекунды");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(plus, "Увеличить таймаут на полсекунды");
         var stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };stepper.Children.Add(time);stepper.Children.Add(minus);stepper.Children.Add(plus);RefreshTimeout();
-        var urlCard = Panel(Stack(url, Actions(presetButtons.ToArray()), SelectionRow(Text("Таймаут"), stepper)));
+        var urlCard = Panel(Stack(url, Actions(presetButtons.ToArray()), SelectionRow(Text("Время ожидания"), stepper)));
         var error = Text("", "InlineError");error.Visibility = Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
-        var body = Stack(Text("Протокол", "Caption"), modeCard, Text("URL-тест", "Caption"), urlCard,
+        var body = Stack(Text("Метод проверки", "FieldTitle"), modeCard, Text("Тестовый адрес", "FieldTitle"), urlCard,
             Text("URL используется для проверки через mihomo.", "Caption"), error);
         body.Name = "PingSettingsBody";body.Spacing = 8;body.Width = Math.Clamp(_root.XamlRoot.Size.Width - 80, 240, 440);
-        var dialog = Dialog(PingSummary(), body);
+        var dialog = Dialog("Проверка задержки", body);
         void UpdateEnabled() => dialog.IsPrimaryButtonEnabled = !_preview && !Model.IsPingingServers;
         System.ComponentModel.PropertyChangedEventHandler handler = (_, _) => UpdateEnabled();
         Model.PropertyChanged += handler;UpdateEnabled();

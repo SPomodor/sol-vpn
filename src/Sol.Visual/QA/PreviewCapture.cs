@@ -85,7 +85,7 @@ public sealed partial class MainWindow
                 await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-yaml-error.png"),_rulesYamlWindow.Surface);_rulesYamlWindow.ForceClose();
                 Model.Page="servers";_serversTab="Подписки";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-subscriptions.png"),_root);_serversTab="Серверы";
                 Model.Page="zapret";
-                foreach(var tab in new[]{"Подбор","Источники и настройки"}){_dpiTab=tab;RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-{(tab=="Подбор"?"auto":"sources")}.png"),_root);}_dpiTab="Стратегии";
+                foreach(var tab in new[]{"Подбор","Каталоги и настройки"}){_dpiTab=tab;RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-{(tab=="Подбор"?"auto":"sources")}.png"),_root);}_dpiTab="Стратегии";
                 Model.Page="domains";_domainsTab="GEOSITE / GEOIP";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-geo.png"),_root);_domainsTab="Свои наборы";
                 foreach(var state in new[]{"connected","loading","error"}){Model.ApplyDisplayState(state);Model.Page="home";RefreshPage();await CaptureAsync(Path.Combine(directory,$"{theme}-{width}-state-{state}.png"),_root);}
                 var profiles=Model.Profiles.ToArray();var subscriptions=Model.Subscriptions.ToArray();var selected=Model.Selected;

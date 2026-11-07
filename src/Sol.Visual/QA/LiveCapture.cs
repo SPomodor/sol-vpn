@@ -71,6 +71,7 @@ public sealed partial class MainWindow
             await VerifyCombinedRuleDialogAsync(directory);
             await VerifyInlineRuleEditorAsync(directory);
             await VerifyCachedGeoAsync(directory);
+            await VerifyUnifiedSettingsAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
@@ -172,9 +173,9 @@ public sealed partial class MainWindow
         selector.SelectedItem = Model.Subscriptions.Single(s => s.Id == sourceId);await Task.Delay(100);
         await CaptureAsync(Path.Combine(directory, "source-isolated.png"), _root);
         Model.Page = "settings";RefreshPage();await Task.Delay(100);
-        var merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(_pageHost, box => box.Content?.ToString() == "Объединять подписки")
+        var merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ToggleSwitch>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Объединять подписки")
             ?? throw new InvalidOperationException("Merge subscriptions setting missing.");
-        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(merge)
+        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.ToggleSwitchAutomationPeer(merge)
             .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
         if (!Model.MergeSubscriptions || !_foundation.Model.Preferences.MergeSubscriptions || Model.ScopedProfiles.Length != 3)
             throw new InvalidOperationException("Merge setting was not applied/persisted.");
@@ -187,8 +188,8 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Explicit VPN group activation button is still exposed.");
         await CaptureAsync(Path.Combine(directory, "sources-merged.png"), _root);
         Model.Page = "settings";RefreshPage();await Task.Delay(100);
-        merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.CheckBox>(_pageHost, box => box.Content?.ToString() == "Объединять подписки")!;
-        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.CheckBoxAutomationPeer(merge)
+        merge = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ToggleSwitch>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Объединять подписки")!;
+        ((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)new Microsoft.UI.Xaml.Automation.Peers.ToggleSwitchAutomationPeer(merge)
             .GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Toggle)).Toggle();await Task.Delay(100);
         if (Model.MergeSubscriptions || _foundation.Model.Preferences.MergeSubscriptions || Model.SelectedSubscriptionId != sourceId || Model.ScopedProfiles.Length != 2)
             throw new InvalidOperationException("Disabling merge did not restore the selected source.");
@@ -287,9 +288,11 @@ public sealed partial class MainWindow
         File.WriteAllText(Path.Combine(geoDirectory, "manifest.json"), System.Text.Json.JsonSerializer.Serialize(manifest));
         Model.Page = "home";RefreshPage();Model.Page = "domains";RefreshPage();
         await WaitFor("Открыта сохранённая база.");
+        await WaitFor("test");
         if (!VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost).Any(text => text.Text == "test")) throw new InvalidOperationException("Cached GEOSITE was not automatically displayed.");
         var type = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип географической базы")!;
         type.SelectedIndex = 1;await WaitFor("Открыта сохранённая база.");
+        await WaitFor("ipqa");
         if (!VisualElements<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost).Any(text => text.Text == "ipqa")) throw new InvalidOperationException("Cached GEOIP was not automatically displayed.");
         Model.Page = "home";RefreshPage();Model.Page = "domains";RefreshPage();await WaitFor("Открыта сохранённая база.");
         type = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.ComboBox>(_pageHost, box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Тип географической базы")!;
@@ -298,9 +301,9 @@ public sealed partial class MainWindow
         if (Math.Abs(type.ActualHeight - refresh.ActualHeight) > 1 || Math.Abs(type.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y - refresh.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y) > 1)
             throw new InvalidOperationException("Geo selector and refresh button are not aligned.");
         await CaptureAsync(Path.Combine(directory, "cached-geoip-auto-open.png"), _root);
-        Model.Page = "zapret";_dpiTab = "Источники и настройки";RefreshPage();await Task.Delay(100);
+        Model.Page = "zapret";_dpiTab = "Каталоги и настройки";RefreshPage();await Task.Delay(100);
         var processing = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text == "Параметры обработки")!;
-        var strategies = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text == "Стратегии с GitHub")!;
+        var strategies = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.TextBlock>(_pageHost, text => text.Text == "Каталоги стратегий")!;
         if (processing.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y >= strategies.TransformToVisual(_pageHost).TransformPoint(new(0, 0)).Y)
             throw new InvalidOperationException("DPI processing settings are below the strategy catalogs.");
         await CaptureAsync(Path.Combine(directory, "dpi-processing-first.png"), _root);_dpiTab = "Стратегии";

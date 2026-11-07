@@ -15,8 +15,9 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(title, repository + "\n" + description + "\nСохранённые стратегии доступны офлайн.");
         var load = Command("Загрузить", command);load.Width = load.MinWidth = 100;
         Watch(() => load.Content = Model.CatalogSourceProgress == source ? "Загрузка…" : "Загрузить");
-        var auto = Check("Автообновление", readAuto, writeAuto);
-        auto.VerticalAlignment = VerticalAlignment.Center;auto.MinHeight = 32;
+        var auto = SettingsToggle("Автообновление " + name, readAuto, writeAuto);
+        var autoLabel = Text("Автообновление", "Caption");autoLabel.VerticalAlignment = VerticalAlignment.Center;
+        var autoControl = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, MinHeight = 36 };autoControl.Children.Add(autoLabel);autoControl.Children.Add(auto);
         ToolTipService.SetToolTip(auto, "Проверять этот источник раз в сутки. При ошибке рабочий каталог сохраняется.");
         ToolTipService.SetToolTip(load, source == "flowseal" ? "Загрузить стратегии Flowseal. Сначала выключите обход DPI." : "Загрузить стратегии " + name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(auto, "Автообновление " + name);
@@ -34,7 +35,7 @@ public sealed partial class MainWindow
         });
         var controls = new Grid { ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Right };
         controls.ColumnDefinitions.Add(new() { Width = new GridLength(100) });controls.ColumnDefinitions.Add(new() { Width = new GridLength(152) });
-        controls.Children.Add(load);controls.Children.Add(auto);Grid.SetColumn(auto, 1);
+        controls.Children.Add(load);controls.Children.Add(autoControl);Grid.SetColumn(autoControl, 1);
         var row = new Grid { ColumnSpacing = 12, RowSpacing = 2 };
         row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         for (var index = 0; index < 4; index++) row.RowDefinitions.Add(new() { Height = GridLength.Auto });

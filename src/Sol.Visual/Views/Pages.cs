@@ -127,9 +127,14 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Dpi()
     {
-        var toggle = Panel(Stack(Row(Stack(Text("Обход DPI", "SectionTitle"), Live(() => Model.ZapretRunLabel + " · " + Model.ZapretActiveName, "Caption")), Toggle("Обход DPI", () => Model.ZapretEnabled, Model.ZapretCommand)),
-            Check("Глобальный режим обхода", () => Model.ZapretGlobal, v => Model.ZapretGlobal = v)));
-        var tabs = Tabs(["Стратегии", "Подбор", "Источники и настройки"], _dpiTab, tab => { _dpiTab = tab;RefreshPage(); });
+        var power = Toggle("Обход DPI", () => Model.ZapretEnabled, Model.ZapretCommand);power.OnContent = power.OffContent = "";power.Width = power.MinWidth = 40;
+        var runLabel = Model.ZapretRunLabel + " · " + Model.ZapretActiveName;
+        var powerRow = SettingRow("Обход DPI", runLabel, power, "\uE945", true);
+        var runText = FindVisual<TextBlock>(powerRow, text => text.Text == runLabel)!;runText.MaxLines = 2;runText.TextTrimming = TextTrimming.CharacterEllipsis;
+        Watch(() => { runText.Text = Model.ZapretRunLabel + " · " + Model.ZapretActiveName;ToolTipService.SetToolTip(runText, runText.Text); });
+        var toggle = SettingsGroup(powerRow,
+            SettingRow("Глобальный обход", "Не ограничивать обход доменными правилами.", SettingsToggle("Глобальный режим обхода", () => Model.ZapretGlobal, value => Model.ZapretGlobal = value, () => Model.CanEditZapret), "\uE774", true));
+        var tabs = Tabs(["Стратегии", "Подбор", "Каталоги и настройки"], _dpiTab, tab => { _dpiTab = tab;RefreshPage(); });
         if (_dpiTab == "Подбор")
         {
             var scope = new ComboBox { ItemsSource = new[] { "YouTube + Discord", "YouTube", "Discord" }, SelectedIndex = Model.ScopeBoth ? 0 : Model.ScopeYouTube ? 1 : 2 };
@@ -146,19 +151,20 @@ public sealed partial class MainWindow
                 List(Model.AutoScoresView, o => { var score = (StrategyScore)o;return Row(Label(score.Name, score.Summary), Command("☆", Model.FavoriteZapretCommand, score.Id)); }, 320),
                 ProbeResults(), Text("Проверяются TLS 1.2, TLS 1.3 и HTTPS. Результат не подтверждает работу видео, звонков или скорость скачивания.", "Caption"));
         }
-        if (_dpiTab == "Источники и настройки")
+        if (_dpiTab == "Каталоги и настройки")
         {
-            var processing = Text("Параметры обработки", "SectionTitle");
+            var quic = SettingsToggle("Обработка QUIC", () => Model.ZapretQuic, value => Model.ZapretQuic = value, () => Model.CanEditZapret);
+            var voice = SettingsToggle("Голос Discord", () => Model.ZapretVoice, value => Model.ZapretVoice = value, () => Model.CanEditZapret);
+            var processing = SettingsSection("Параметры обработки",
+                SettingRow("QUIC-трафик", "Обрабатывать QUIC выбранной стратегией обхода.", quic, "\uE774", true),
+                SettingRow("Голос Discord", "Применять стратегию к голосовым соединениям Discord.", voice, "\uE720", true));
             Watch(() => ToolTipService.SetToolTip(processing, Model.ZapretTimestampHint + "\n" + Model.ZapretSettingsStatus));
-            var quic = Check("Обработка QUIC", () => Model.ZapretQuic, v => Model.ZapretQuic = v);
-            ToolTipService.SetToolTip(quic, "Обрабатывать QUIC выбранной стратегией zapret2. Изменения применяются при включённом обходе.");
-            var voice = Check("Голос Discord", () => Model.ZapretVoice, v => Model.ZapretVoice = v);
-            ToolTipService.SetToolTip(voice, "Обрабатывать голосовой трафик Discord выбранной стратегией zapret2.");
             var report = new Expander { Name = "CatalogLoadReport", Header = Text("Отчёт последней загрузки"), HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Live(() => Model.ZapretOnlineStatus, "Caption") };
+            var catalogs = Text("Каталоги стратегий", "SectionTitle");catalogs.FontSize = 16;
             return Page("Обход DPI", "", toggle, tabs,
-                processing, Panel(Stack(quic, voice)),
-                Text("Стратегии с GitHub", "SectionTitle"),
+                processing,
+                catalogs,
                 CatalogSourceCard("flowseal", "Flowseal", "Flowseal/zapret-discord-youtube", "Стратегии первого zapret, адаптированные для zapret2. Вместе с ними загружаются необходимые списки и шаблоны.", Model.LoadFlowsealCatalogCommand, () => Model.AutoUpdateFlowsealCatalog, value => Model.AutoUpdateFlowsealCatalog = value, () => Model.FlowsealSourceStatus),
                 CatalogSourceCard("asterlike", "Asterlike", "Asterlike/zapret2UI", "Совместимые стратегии zapret2 из каталога Asterlike.", Model.LoadAsterlikeCatalogCommand, () => Model.AutoUpdateAsterlikeCatalog, value => Model.AutoUpdateAsterlikeCatalog = value, () => Model.AsterlikeSourceStatus),
                 CatalogSourceCard("noob", "TheFirstNoob", "TheFirstNoob/Zapret-2-GUI", "Совместимые стратегии zapret2 из каталога TheFirstNoob.", Model.LoadNoobCatalogCommand, () => Model.AutoUpdateNoobCatalog, value => Model.AutoUpdateNoobCatalog = value, () => Model.NoobSourceStatus),
@@ -187,7 +193,7 @@ public sealed partial class MainWindow
             LiveCollection(Model.ZapretPresetsView, () => $"Показано: {Model.ZapretPresetsView.Count} из {Model.Presets.Count} · {Model.ZapretSettingsStatus}", "Caption"), list,
             LiveCollection(Model.ZapretPresetsView, () => Model.Presets.Count == 0 ? "Список стратегий пуст. Загрузите каталог или верните встроенные." : Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
             new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) },
-            Live(() => Model.ZapretProbeResult, "Caption"), Text("QUIC и голос Discord доступны во вкладке «Источники и настройки».", "Caption"));
+            Live(() => Model.ZapretProbeResult, "Caption"), Text("QUIC и голос Discord доступны во вкладке «Каталоги и настройки».", "Caption"));
     }
     private Button ClearStrategiesButton()
     {
@@ -253,24 +259,6 @@ public sealed partial class MainWindow
         port.Header = "Порт · от 1 до 65535";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(port, "Порт Telegram-прокси от 1 до 65535");
         return port;
-    }
-    private FrameworkElement Settings()
-    {
-        var theme = new ComboBox { ItemsSource = new[] { "Как в Windows", "Светлая", "Тёмная" }, SelectedIndex = (int)_root.RequestedTheme, MinWidth = 180 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme, "Тема приложения");
-        theme.SelectionChanged += (_, _) => { _root.RequestedTheme = (ElementTheme)theme.SelectedIndex;SaveTheme(_root.RequestedTheme); };
-        return Page("Настройки", "Внешний вид и поведение SOL",
-            Text("Внешний вид", "SectionTitle"),
-            Panel(Row(Label("Тема приложения", "Системная тема учитывает настройки Windows"), theme)),
-            Text("Подключение и правила", "SectionTitle"),
-            Panel(Stack(Check("Менять сервер и правила при включённом VPN", () => Model.AllowLiveConfiguration, value => Model.AllowLiveConfiguration = value),
-                Text("Изменения применяются переподключением VPN. Если выключить, менять конфигурацию можно только после отключения.", "Caption"))),
-            ServerPingSettingsPanel(), ProxyBehaviorSettings(), AutoBehaviorSettings(),
-            Text("Подписки", "SectionTitle"), SubscriptionBehaviorSettings(),
-            Text("Приложение", "SectionTitle"),
-            Panel(Row(Label(Model.IsDemo ? "Демонстрационные данные" : "Данные приложения", Model.IsDemo ? "Изменения этого режима хранятся только в памяти." : "Настройки, подписки и правила защищены учётной записью Windows."), Command("Открыть папку", Model.OpenDataCommand))),
-            Panel(Stack(Text("Работа в трее", "FieldTitle"), Text("Закрытие окна сворачивает SOL в трей и сохраняет соединение. Явный выход останавливает компоненты SOL и восстанавливает собственные настройки сети.", "Caption"),
-                Button("Выход и восстановление сети", () => _ = ExitAsync()))), Text("SOL · WinUI 3 · mihomo", "Caption"));
     }
     private ElementTheme LoadTheme() => _foundation.IsDemo ? ElementTheme.Dark : Enum.TryParse<ElementTheme>(_foundation.Model.Preferences.Theme, out var theme) ? theme : ElementTheme.Default;
     private void SaveTheme(ElementTheme theme)

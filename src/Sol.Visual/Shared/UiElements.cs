@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Sol.Visual.Shared;
 
-internal static class UiElements
+internal static partial class UiElements
 {
     internal static Style Style(string key) => (Style)Application.Current.Resources[key];
     internal static TextBlock Text(string text, string? style = null)
