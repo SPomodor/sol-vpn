@@ -19,7 +19,9 @@ public sealed partial class MainWindow
         var search = Input("Поиск серверов и групп", () => Model.Search, value => Model.Search = value);
         var pingAll = Button("Проверить задержку", async () => { if (!_preview) await Model.CheckServerPingsAsync(Model.ScopedProfiles.Select(p => p.Id).ToArray()); });
         Watch(() => { pingAll.Content = Model.IsPingingServers ? "Остановить проверку" : "Проверить задержку";pingAll.IsEnabled = !_preview && Model.ScopedProfiles.Length > 0; });
-        var toolbar = Actions(Check("Избранное", () => Model.FavoritesOnly, value => Model.FavoritesOnly = value), pingAll,
+        var favorites = Check("Избранное", () => Model.FavoritesOnly, value => Model.FavoritesOnly = value);
+        favorites.MinHeight = 36;favorites.VerticalAlignment = VerticalAlignment.Center;favorites.VerticalContentAlignment = VerticalAlignment.Center;favorites.Padding = new(8, 0, 0, 2);
+        var toolbar = Actions(favorites, pingAll,
             Button("Добавить подписку", () => _ = SubscriptionDialogAsync()));
         var subscription = new ComboBox { ItemsSource = Model.Subscriptions, DisplayMemberPath = "Name", PlaceholderText = "Выберите подписку или файл", HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(subscription, "Выбранная подписка или файл");
