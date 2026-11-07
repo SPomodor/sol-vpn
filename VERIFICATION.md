@@ -23,6 +23,7 @@ System Proxy ↔ TUN на реальной Windows остаётся отдель
 | Назначения правил | `artifacts/readable-rule-targets-final-qa/result.txt`: группы выше DIRECT/ZAPRET/BLOCK и серверов, без общего PROXY и префиксов; читаемые имена YAML сохраняются обратно с прежним ID и zapret; значок на карточке сервера проверен и снят на `server-zapret-indicator.png` |
 | Значки назначений | `artifacts/rule-target-icons-qa/result.txt`: обычный шрифт для всех пунктов; контурные значки групп, DIRECT, ZAPRET и BLOCK, серверы без значков; реальное раскрытое меню снято на `rule-target-icons-menu.png`, выбранная группа — на `inline-rule-editor.png`; полный live UI QA прошёл |
 | Два PROXY из разных источников | `artifacts/rule-source-context-qa`: редактирование правила Alpha при просматриваемой Beta показывает единственный PROXY источника Alpha; при объединении пункты различаются именем источника. Снимки `own-source-rule-target.png` и `qualified-proxy-targets.png`. Префиксы в строках правил убраны без изменения сохранённых действий |
+| Типографика заголовков групп | `artifacts/group-typography-qa/result.txt`: уменьшены название и подпись, обычное начертание подписи и метки типа; снимки Light/Dark на 1160/640/480 проверены, полный live UI QA прошёл |
 | NuGet audit Infrastructure | Известных уязвимых пакетов в используемых источниках не найдено |
 | Проверка источников zapret2 | 36 файлов из закреплённых коммитов совпали с SHA256; 6 списков поставляются в репозитории |
 

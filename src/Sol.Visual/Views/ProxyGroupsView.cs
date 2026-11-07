@@ -73,15 +73,15 @@ public sealed partial class MainWindow
     {
         var key = id ?? "$root";
         ProxyGroup? Group() => Model.ProxyGroups.FirstOrDefault(g => g.Id == id);
-        var title = Text("", "FieldTitle");title.FontSize = 18;title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var badge = Text("", "Caption");badge.FontSize = 10;
+        var title = Text("");title.FontSize = 15;title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;title.VerticalAlignment = VerticalAlignment.Center;title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
+        var badge = Text("", "Caption");badge.FontSize = 9;badge.FontWeight = Microsoft.UI.Text.FontWeights.Normal;
         var type = new Border { Style = Style("RuleBadge"), Child = badge, Padding = new(5, 1, 5, 1), CornerRadius = new(3), VerticalAlignment = VerticalAlignment.Center };
         var titles = new Grid { ColumnSpacing = 8 };
         titles.ColumnDefinitions.Add(new() { Width = GridLength.Auto });titles.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         title.MaxWidth = 200;
         titles.Children.Add(title);titles.Children.Add(type);Grid.SetColumn(type, 1);
-        var current = Text("", "Caption");current.TextWrapping = TextWrapping.NoWrap;current.TextTrimming = TextTrimming.CharacterEllipsis;
-        var text = Stack(titles, current);text.Spacing = 2;text.VerticalAlignment = VerticalAlignment.Center;
+        var current = Text("", "Caption");current.FontSize = 12;current.FontWeight = Microsoft.UI.Text.FontWeights.Normal;current.TextWrapping = TextWrapping.NoWrap;current.TextTrimming = TextTrimming.CharacterEllipsis;
+        var text = Stack(titles, current);text.Spacing = 1;text.VerticalAlignment = VerticalAlignment.Center;
         text.SizeChanged += (_, e) => title.MaxWidth = Math.Max(0, e.NewSize.Width - (type.Visibility == Visibility.Visible ? type.ActualWidth + 8 : 0));
         var glyph = new FontIcon { Glyph = "\uE8AB", FontSize = 17, Style = Style("PingSelectionIcon"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var icon = new Border { Width = 36, Height = 36, Child = glyph, Margin = new(-8, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
