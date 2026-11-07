@@ -145,6 +145,7 @@ public sealed partial class ShellViewModel
                 var text = $"Принято: {result.Accepted}, новых: {result.Added}, пропущено: {result.Skipped} · {result.Commit[..7]}";
                 if (source == "flowseal") FlowsealSourceStatus = text;else if (source == "asterlike") AsterlikeSourceStatus = text;else NoobSourceStatus = text;
                 ZapretOnlineStatus = source + ": " + text;RefreshPresets();
+                AppendEvent($"{DateTime.Now:HH:mm:ss}  zapret2 · каталог {source}: {text}");
             }
             finally { CatalogSourceProgress = null; }
         }, ReportError, () => !ZapretEnabled && !IsAutoRunning);

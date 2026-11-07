@@ -234,8 +234,7 @@ public sealed partial class MainWindow
         refresh = Button("Скачать / обновить базу", () => _ = LoadAsync(true));
         var page = Page("Домены и наборы", "Состав локальных файлов geosite.dat и geoip.dat", tabs, Actions(type, refresh),
             query, status,
-            List(tags, o => Row(Text((string)o), Button("Просмотр", () => _ = ShowTagAsync((string)o)))),
-            Text("Для zapret2 извлекаются обычные домены и точные имена. Неподдерживаемые условия проверяются по фактическому составу набора.", "Caption"));
+            List(tags, o => Row(Text((string)o), Button("Просмотр", () => _ = ShowTagAsync((string)o)))));
         var opened = false;page.Loaded += (_, _) => { if (!opened) { opened = true;_ = LoadAsync(false); } };return page;
     }
 }

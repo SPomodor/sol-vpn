@@ -210,12 +210,6 @@ public sealed partial class MainWindow : Window
         var head = Stack(heading);if (!string.IsNullOrWhiteSpace(detail)) head.Children.Add(Text(detail, "Caption"));
         head.Spacing = 8;head.Margin = new(0, 0, 0, 8);body.Children.Add(head);
         foreach (var child in children) body.Children.Add(child);
-        var feedback = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational };
-        Watch(() => {
-            feedback.Message = Model.Message;
-            feedback.IsOpen = !string.IsNullOrWhiteSpace(Model.Message) && Model.Message != "Визуальный проект · демонстрационные данные" && !(Model.VpnHasError && _currentPage == "home");
-        });
-        body.Children.Add(feedback);
         if (_foundation.IsDemo) body.Children.Add(Text("Демонстрационный режим · изменения действуют до перезапуска", "Caption"));
         var scroll = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         void LayoutHeader()

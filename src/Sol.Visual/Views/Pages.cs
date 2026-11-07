@@ -79,14 +79,13 @@ public sealed partial class MainWindow
         routing.SelectionChanged += (_, _) => { if (!syncingModes && Model.RoutingCommand.CanExecute(null)) Model.RoutingCommand.Execute(routing.SelectedIndex == 1 ? "global" : "rules"); };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(routing, "Маршрутизация VPN");
         Watch(() => { syncingModes = true;capture.SelectedIndex = Model.IsTun ? 1 : 0;routing.SelectedIndex = Model.IsGlobal ? 1 : 0;syncingModes = false;capture.IsEnabled = routing.IsEnabled = Model.CanConfigure && !_preview; });
-        var failure = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, ActionButton = Button("Диагностика", () => Model.Page = "diagnostics") };
-        Watch(() => { failure.IsOpen = Model.VpnHasError;failure.Message = Model.Message; });
+        var failure = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false, Message = "Не удалось подключиться. Подробности — в диагностике.", ActionButton = Button("Диагностика", () => Model.Page = "diagnostics") };
+        Watch(() => failure.IsOpen = Model.VpnHasError);
         return Page("Подключение", "Управляйте VPN, маршрутизацией и независимыми инструментами", status, failure,
             Text("Маршрутизация", "SectionTitle"), Panel(Stack(Row(Label("Подключение", "Системный прокси или виртуальный интерфейс TUN"), capture), Row(Label("Трафик", "Область маршрутизации выбранного VPN"), routing))),
             Text("Независимые инструменты", "SectionTitle"),
             Panel(Stack(Row(Stack(Text("Обход DPI", "FieldTitle"), Live(() => Model.ZapretDescription, "Caption")), Toggle("Обход DPI", () => Model.ZapretEnabled, Model.ZapretCommand)),
-                Row(Stack(Text("Telegram-прокси", "FieldTitle"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand)))),
-            Text("VPN, обход DPI и Telegram включаются независимо. Смешанное правило не запускает выключенный zapret2.", "Caption"));
+                Row(Stack(Text("Telegram-прокси", "FieldTitle"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand)))));
     }
     private FrameworkElement Servers()
     {
@@ -120,10 +119,14 @@ public sealed partial class MainWindow
         var rules = new Features.Rules.RulesListView(Model,
             id => RuleDialogAsync(Model.GetEditableRule(id)), ConfirmAsync, _preview, InlineRuleEditor);
         _pageCleanup.Add(rules.Dispose);
+        var count = LiveCollection(Model.RulesView, () => $"Правил: {Model.RulesView.Cast<object>().Count()}", "Caption");count.Name = "RulesCount";count.VerticalAlignment = VerticalAlignment.Center;
+        var hint = Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption");hint.VerticalAlignment = VerticalAlignment.Center;
+        var summary = new Grid { ColumnSpacing = 12 };
+        summary.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });summary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        summary.Children.Add(hint);summary.Children.Add(count);Grid.SetColumn(count, 1);
         return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
-            Live(() => Model.IsGlobal ? "Глобальный VPN: область применения исключений определяется ядром." : "Перетащите правило за захват слева, чтобы изменить приоритет.", "Caption"), rules,
-            LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? $"Правил: {Model.RulesView.Cast<object>().Count()}" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"),
-            Live(() => Model.AutoPreferVpn ? "Для правил с zapret: приоритет выбранного прокси; если VPN выключен — zapret." : "Для правил с zapret: приоритет zapret; если он выключен — выбранный прокси.", "Caption"));
+            summary, rules,
+            LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? "" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"));
     }
     private FrameworkElement Dpi()
     {
@@ -159,16 +162,13 @@ public sealed partial class MainWindow
                 SettingRow("QUIC-трафик", "Обрабатывать QUIC выбранной стратегией обхода.", quic, "\uE774", true),
                 SettingRow("Голос Discord", "Применять стратегию к голосовым соединениям Discord.", voice, "\uE720", true));
             Watch(() => ToolTipService.SetToolTip(processing, Model.ZapretTimestampHint + "\n" + Model.ZapretSettingsStatus));
-            var report = new Expander { Name = "CatalogLoadReport", Header = Text("Отчёт последней загрузки"), HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Live(() => Model.ZapretOnlineStatus, "Caption") };
             var catalogs = Text("Каталоги стратегий", "SectionTitle");catalogs.FontSize = 16;
             return Page("Обход DPI", "", toggle, tabs,
                 processing,
                 catalogs,
-                CatalogSourceCard("flowseal", "Flowseal", "Flowseal/zapret-discord-youtube", "Стратегии первого zapret, адаптированные для zapret2. Вместе с ними загружаются необходимые списки и шаблоны.", Model.LoadFlowsealCatalogCommand, () => Model.AutoUpdateFlowsealCatalog, value => Model.AutoUpdateFlowsealCatalog = value, () => Model.FlowsealSourceStatus),
-                CatalogSourceCard("asterlike", "Asterlike", "Asterlike/zapret2UI", "Совместимые стратегии zapret2 из каталога Asterlike.", Model.LoadAsterlikeCatalogCommand, () => Model.AutoUpdateAsterlikeCatalog, value => Model.AutoUpdateAsterlikeCatalog = value, () => Model.AsterlikeSourceStatus),
-                CatalogSourceCard("noob", "TheFirstNoob", "TheFirstNoob/Zapret-2-GUI", "Совместимые стратегии zapret2 из каталога TheFirstNoob.", Model.LoadNoobCatalogCommand, () => Model.AutoUpdateNoobCatalog, value => Model.AutoUpdateNoobCatalog = value, () => Model.NoobSourceStatus),
-                report);
+                CatalogSourceCard("flowseal", "Flowseal", "Flowseal/zapret-discord-youtube", "Стратегии первого zapret, адаптированные для zapret2. Вместе с ними загружаются необходимые списки и шаблоны.", Model.LoadFlowsealCatalogCommand, () => Model.AutoUpdateFlowsealCatalog, value => Model.AutoUpdateFlowsealCatalog = value),
+                CatalogSourceCard("asterlike", "Asterlike", "Asterlike/zapret2UI", "Совместимые стратегии zapret2 из каталога Asterlike.", Model.LoadAsterlikeCatalogCommand, () => Model.AutoUpdateAsterlikeCatalog, value => Model.AutoUpdateAsterlikeCatalog = value),
+                CatalogSourceCard("noob", "TheFirstNoob", "TheFirstNoob/Zapret-2-GUI", "Совместимые стратегии zapret2 из каталога TheFirstNoob.", Model.LoadNoobCatalogCommand, () => Model.AutoUpdateNoobCatalog, value => Model.AutoUpdateNoobCatalog = value));
         }
         var list = List(Model.ZapretPresetsView, o =>
         {
@@ -228,8 +228,7 @@ public sealed partial class MainWindow
                 Actions(Command("Открыть в Telegram", Model.OpenTelegramCommand, accent: true), Command("Копировать ссылку", Model.CopyTelegramCommand)))),
             Panel(Stack(Text("Проверка соединения", "SectionTitle"), Row(Stack(Text("Переписка"), Live(() => Model.TelegramChatResult, "Caption")), Command("Проверить переписку", Model.CheckTelegramChatCommand)),
                 Row(Stack(Text("Медиа"), Live(() => Model.TelegramMediaResult, "Caption")), Command("Проверить медиа", Model.CheckTelegramMediaCommand)),
-                Actions(Command("Копировать диагностику", Model.CopyTelegramDiagnosticsCommand)))),
-            Text("Проверки переписки и медиа выполняются отдельно и показываются отдельными строками результата. Прокси использует прямые и резервные пути и не зависит от VPN и zapret2.", "Caption"));
+                Actions(Command("Копировать диагностику", Model.CopyTelegramDiagnosticsCommand)))));
     }
     private FrameworkElement Diagnostics()
     {

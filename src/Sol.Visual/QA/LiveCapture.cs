@@ -72,6 +72,7 @@ public sealed partial class MainWindow
             await VerifyInlineRuleEditorAsync(directory);
             await VerifyCachedGeoAsync(directory);
             await VerifyUnifiedSettingsAsync(directory);
+            await VerifyQuietPagesAsync(directory);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 _root.RequestedTheme = theme;
