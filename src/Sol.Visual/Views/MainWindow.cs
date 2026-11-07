@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
     private bool _exiting;
     private TrayIcon? _tray;
     private string _currentPage = "";
-    private string _serversTab = "Серверы", _dpiTab = "Стратегии", _domainsTab = "Свои наборы";
+    private string _serversTab = "Серверы", _dpiTab = "Стратегии", _domainsTab = "GEOSITE / GEOIP";
 
     public MainWindow(bool preview)
     {

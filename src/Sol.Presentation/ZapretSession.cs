@@ -87,6 +87,9 @@ public sealed partial class ShellViewModel
             ZapretProbeResult = "Проверяем TLS и HTTPS…";ZapretProbeRows.Clear();
             var results = await service.ProbeAsync(CurrentProbeScope, FastStrategyCheck, new Progress<HostProbeResult>(AddProbeRow), _lifetime.Token);
             ZapretProbeResult = $"HTTPS: {results.Count(row => row.Https.Passed)}/{results.Length}. Это проверка ответов, не скорости видео или звонков.";
+            foreach (var result in results)
+                AppendEvent($"{DateTime.Now:HH:mm:ss}  zapret2 · проверка {result.Domain}: TLS 1.2 {result.Tls12.Label}; TLS 1.3 {result.Tls13.Label}; HTTPS {result.Https.Label} · {result.Https.Detail}");
+            AppendEvent($"{DateTime.Now:HH:mm:ss}  zapret2 · {ZapretProbeResult}");
         }, ReportError, () => !IsAutoRunning);
         StopAutoCommand = new(_ => _autoCancellation?.Cancel(), () => IsAutoRunning);
         AutoCheckCommand = Command.FromAsync(_ => RunAutoCheckAsync(), ReportError, () => !IsAutoRunning && !IsBusy && Presets.Count > 0);

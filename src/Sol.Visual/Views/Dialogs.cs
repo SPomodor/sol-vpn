@@ -150,7 +150,7 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Domains()
     {
-        var tabs = Tabs(["Свои наборы", "GEOSITE / GEOIP"], _domainsTab, tab => { _domainsTab = tab;RefreshPage(); });
+        var tabs = Tabs(["GEOSITE / GEOIP", "Свои наборы"], _domainsTab, tab => { _domainsTab = tab;RefreshPage(); });
         if (_domainsTab == "Свои наборы")
         {
             var sets = List(Model.DomainSets, o =>

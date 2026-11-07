@@ -6,6 +6,18 @@ namespace Sol.Visual;
 
 public sealed partial class MainWindow
 {
+    private async Task VerifyDefaultDomainTabsAsync(string directory)
+    {
+        Model.Page = "domains";RefreshPage();await Task.Delay(100);
+        var tabs = FindVisual<Pivot>(_pageHost, _ => true)!;
+        if (tabs.Items.Cast<PivotItem>().Select(item => item.Header?.ToString()).SequenceEqual(new[] { "GEOSITE / GEOIP", "Свои наборы" }) is false || tabs.SelectedIndex != 0)
+            throw new InvalidOperationException("GEOSITE/GEOIP is not the first default tab.");
+        await CaptureAsync(Path.Combine(directory, "default-geodata-tab.png"), _root);
+        tabs.SelectedIndex = 1;await Task.Delay(100);
+        if (FindVisual<Button>(_pageHost, button => button.Content?.ToString() == "Создать набор") is null)
+            throw new InvalidOperationException("Custom sets are not available on the second tab.");
+        _domainsTab = "GEOSITE / GEOIP";Model.Page = "home";RefreshPage();
+    }
     private async Task VerifyQuietPagesAsync(string directory)
     {
         const string notice = "QA: subscription notice belongs in diagnostics";
@@ -24,6 +36,9 @@ public sealed partial class MainWindow
             if (FindVisual<Expander>(_pageHost, control => control.Name == "CatalogLoadReport") is not null) throw new InvalidOperationException("Catalog report expander remains visible.");
             Model.VpnHasError = previousError;
         }
+        Model.Page = "zapret";_dpiTab = "Стратегии";RefreshPage();await Task.Delay(50);
+        if (VisualElements<TextBlock>(_pageHost).Any(text => text.Text == "Проверки не запускались" || text.Text.StartsWith("QUIC и голос Discord доступны")))
+            throw new InvalidOperationException("Strategy probe placeholder or QUIC footer remains visible.");
         Model.Page = "rules";RefreshPage();await Task.Delay(100);
         var count = FindVisual<TextBlock>(_pageHost, text => text.Name == "RulesCount")!;
         var list = FindVisual<ListView>(_pageHost, control => control.Name == "RulesList")!;

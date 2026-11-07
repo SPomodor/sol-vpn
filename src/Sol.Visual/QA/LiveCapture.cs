@@ -15,6 +15,7 @@ public sealed partial class MainWindow
             if (Model.IsDemo || _foundation.Live is null || _foundation.StartupError is not null)
                 throw new InvalidOperationException("Live services were not initialized.");
             if (Model.Profiles.Count != 0) throw new InvalidOperationException("Live QA did not start with an isolated empty catalog.");
+            await VerifyDefaultDomainTabsAsync(directory);
             if (Environment.GetCommandLineArgs().Contains("--check-subscription-import"))
             {
                 await VerifyProvidedSubscriptionAsync(directory);File.WriteAllText(report, "PASS: actual subscription configuration Add/Save, replacement, deletion and re-add through WinUI; WireGuard RU FAST persisted and displayed in PROXY. Isolated storage, no network capture.");return;

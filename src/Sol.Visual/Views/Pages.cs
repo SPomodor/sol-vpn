@@ -186,14 +186,15 @@ public sealed partial class MainWindow
             if (Model.CanEditZapret) Model.SelectedZapretPreset = preset;SyncStrategySelection();
         };
         WatchSelection(list, Model.ZapretPresetsView, SyncStrategySelection);
+        var check = Command("Проверить", Model.ZapretProbeCommand);
+        ToolTipService.SetToolTip(check, "Проверить TLS и HTTPS для YouTube/Discord на текущем подключении. Выбранная стратегия не запускается. Результаты — в диагностике и на вкладке «Подбор».");
         return Page("Обход DPI", "", toggle, tabs,
             Input("Поиск стратегий", () => Model.ZapretSearch, v => Model.ZapretSearch = v),
-            Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), Command("Проверить", Model.ZapretProbeCommand),
+            Actions(Check("Избранное", () => Model.ZapretFavoritesOnly, v => Model.ZapretFavoritesOnly = v), check,
                 ClearStrategiesButton(), Command("Вернуть встроенные", Model.RestoreZapretCatalogCommand)),
             LiveCollection(Model.ZapretPresetsView, () => $"Показано: {Model.ZapretPresetsView.Count} из {Model.Presets.Count} · {Model.ZapretSettingsStatus}", "Caption"), list,
             LiveCollection(Model.ZapretPresetsView, () => Model.Presets.Count == 0 ? "Список стратегий пуст. Загрузите каталог или верните встроенные." : Model.ZapretPresetsView.Cast<object>().Any() ? "" : "Стратегии не найдены. Измените запрос или отключите фильтр избранного.", "Caption"),
-            new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) },
-            Live(() => Model.ZapretProbeResult, "Caption"), Text("QUIC и голос Discord доступны во вкладке «Каталоги и настройки».", "Caption"));
+            new Expander { Header = "Параметры выбранной стратегии", HorizontalAlignment = HorizontalAlignment.Stretch, Content = Stack(Live(() => Model.SelectedZapretPreset.Description, "Caption"), Button("Просмотр и редактирование аргументов", () => _ = StrategyDialogAsync())) });
     }
     private Button ClearStrategiesButton()
     {
