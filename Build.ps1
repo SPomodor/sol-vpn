@@ -18,6 +18,9 @@ foreach ($name in @('Sol.Visual.exe','Sol.Visual.dll','Sol.Visual.pri')) {
 foreach ($name in @('Sol.Agent.exe','xray.exe','winws2.exe','mihomo.exe','wintun.dll','SQLitePCLRaw.core.dll')) {
     if (Test-Path -LiteralPath (Join-Path $destination $name)) { throw "Backend component found in visual distribution: $name" }
 }
+$agentDirectory = Join-Path $destination 'agent'
+dotnet publish (Join-Path $PSScriptRoot 'src\Sol.Agent\Sol.Agent.csproj') -c Release -r win-x64 --self-contained true -o $agentDirectory --verbosity quiet
+if ($LASTEXITCODE -ne 0) { throw 'Agent publish failed.' }
 $executable = Join-Path $destination 'Sol.Visual.exe'
 $engineDirectory = Join-Path $destination 'engines'
 $null = New-Item -ItemType Directory -Path $engineDirectory -Force
@@ -28,6 +31,7 @@ $zapretDirectory = Join-Path $engineDirectory 'zapret2'
 $null = New-Item -ItemType Directory -Path $zapretDirectory -Force
 Copy-Item -Path (Join-Path $PSScriptRoot 'artifacts\engines\zapret2\*') -Destination $zapretDirectory -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engines\zapret2.json') -Destination $engineDirectory -Force
+Copy-Item -LiteralPath $engineDirectory -Destination $agentDirectory -Recurse -Force
 $licenseDirectory = Join-Path $destination 'licenses'
 $null = New-Item -ItemType Directory -Path $licenseDirectory -Force
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\Sol.Infrastructure\Community') -Filter '*LICENSE.txt' -File | Copy-Item -Destination $licenseDirectory -Force

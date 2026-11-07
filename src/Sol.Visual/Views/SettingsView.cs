@@ -35,6 +35,7 @@ public sealed partial class MainWindow
                 SettingRow("Изменения при работающем VPN", "Менять сервер, режим и правила без ручного отключения.", live, "\uE8AB", true),
                 ProxyBehaviorSettings(), AutoBehaviorSettings(), ServerPingSettingsPanel()),
             SubscriptionBehaviorSettings(),
+            AgentSettings(),
             SettingsSection("Приложение",
                 SettingRow("Закрытие окна", "Соединение продолжает работать, когда окно закрыто.", tray, ((char)Symbol.BackToWindow).ToString(), true),
                 SettingRow("Папка данных", Model.IsDemo ? "Изменения демонстрационного режима хранятся только в памяти." : "Настройки, подписки и правила защищены учётной записью Windows.",

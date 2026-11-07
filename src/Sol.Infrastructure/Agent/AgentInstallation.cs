@@ -1,0 +1,70 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using System.Security.Principal;
+
+namespace Sol.Infrastructure.Agent;
+
+public static class AgentInstallation
+{
+    public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SOL", "Agent");
+    public static string Executable => Path.Combine(DirectoryPath, "Sol.Agent.exe");
+    public static bool IsInstalled
+    {
+        get
+        {
+            if (!File.Exists(Executable)) return false;
+            try { using var service = new ServiceController(AgentProtocol.ServiceName);_ = service.Status;return true; }
+            catch (InvalidOperationException) { return false; }
+        }
+    }
+    public static string Status
+    {
+        get
+        {
+            if (!IsInstalled) return "Не установлена";
+            try { using var service = new ServiceController(AgentProtocol.ServiceName);return service.Status == ServiceControllerStatus.Running ? "Работает · автозапуск Windows · SYSTEM" : "Остановлена"; }
+            catch (InvalidOperationException) { return "Регистрация службы не завершена"; }
+        }
+    }
+    internal static void VerifyServer(uint pid)
+    {
+        var manager = OpenSCManager(null, null, 1);if (manager == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            var service = OpenService(manager, AgentProtocol.ServiceName, 4); // QUERY_STATUS only; standard users must not need SERVICE_ALL_ACCESS.
+            if (service == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                if (!QueryServiceStatusEx(service, 0, out var status, Marshal.SizeOf<ServiceStatus>(), out _)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (pid != status.ProcessId || status.State != 4) throw new UnauthorizedAccessException("Ответ получен не от службы SOL в диспетчере Windows.");
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+    public static async Task<bool> InstallAsync(string packageDirectory)
+    {
+        var source = Path.Combine(packageDirectory, "agent", "Sol.Agent.exe");
+        if (!File.Exists(source)) throw new InvalidOperationException("Пакет службы отсутствует. Пересоберите SOL.");
+        using var identity = WindowsIdentity.GetCurrent();
+        var info = new ProcessStartInfo(source) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+        info.ArgumentList.Add("--install");info.ArgumentList.Add(identity.User!.Value);
+        try
+        {
+            using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить установку службы.");
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidOperationException("Установка службы SOL не завершена. Подробности в журнале установки в папке %TEMP%/SOL-Agent-install.log.");
+            return true;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223) { return false; }
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatus { public uint Type, State, Controls, Win32Exit, ServiceExit, CheckPoint, WaitHint, ProcessId, Flags; }
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool QueryServiceStatusEx(nint service, int level, out ServiceStatus status, int size, out int needed);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint OpenSCManager(string? machine, string? database, uint access);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint OpenService(nint manager, string name, uint access);
+    [DllImport("advapi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseServiceHandle(nint handle);
+}

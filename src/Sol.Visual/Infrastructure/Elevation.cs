@@ -8,7 +8,7 @@ public sealed partial class MainWindow
 
     private async Task<bool> RequestElevationAsync(string action)
     {
-        if (ApplicationLauncher.IsElevated()) return false;
+        if (_foundation.Live?.UsesAgent == true || ApplicationLauncher.IsElevated()) return false;
         if (_elevating) return true;
         _elevating = true;
         try

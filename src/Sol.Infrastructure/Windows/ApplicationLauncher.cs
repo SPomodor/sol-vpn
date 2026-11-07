@@ -25,6 +25,15 @@ public static class ApplicationLauncher
         }
         catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223) { return false; }
     }
+    public static void RestartNormally(IEnumerable<string> arguments)
+    {
+        if (IsElevated()) throw new InvalidOperationException("Закройте SOL через «Выйти» и запустите обычным способом, без прав администратора.");
+        using var current = Process.GetCurrentProcess();
+        var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+        info.ArgumentList.Add($"--wait-parent={current.Id}:{current.StartTime.ToUniversalTime().Ticks}");
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        using var child = Process.Start(info) ?? throw new InvalidOperationException("Не удалось перезапустить SOL.");
+    }
 
     public static async Task WaitForPreviousInstanceAsync(string[] arguments)
     {

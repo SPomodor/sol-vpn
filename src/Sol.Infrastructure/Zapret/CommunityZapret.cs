@@ -20,6 +20,7 @@ public sealed class CommunityZapret
     internal void BeginClear() => _visibilityState = _visibility.Save(new(false, true), _visibilityState.Revision);
     internal void CompleteClear() => _visibilityState = _visibility.Save(new(false, false), _visibilityState.Revision);
     internal void RestoreBundled() => _visibilityState = _visibility.Save(new(), _visibilityState.Revision);
+    internal void ImportVisibility(bool includeBundled) => _visibilityState = _visibility.Save(new(includeBundled), _visibilityState.Revision);
     public string NoobPath => Path.Combine(dataDirectory, "community-catalog.json");
     public string AsterlikePath => Path.Combine(dataDirectory, "asterlike-catalog.json");
     public string GeneratedPath => Path.Combine(dataDirectory, "generated-catalog.json");

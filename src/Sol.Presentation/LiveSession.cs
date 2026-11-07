@@ -285,6 +285,11 @@ public sealed partial class ShellViewModel
     }
     private void SyncConnection(ConnectionSnapshot state)
     {
+        if (state.Phase == ConnectionPhase.Connected)
+        {
+            if (state.Capture is CaptureMode.Tun or CaptureMode.SystemProxy) IsTun = state.Capture == CaptureMode.Tun;
+            if (state.Global is { } global) IsGlobal = global;
+        }
         _proxyRuntimeRevision++;
         // A previous core's health/selection is never presented as current after a transition.
         if (state.Phase != ConnectionPhase.Connected) { _proxyRuntime.Clear();ProxyRuntimeStatus = ""; }
@@ -293,6 +298,7 @@ public sealed partial class ShellViewModel
         VpnHasError = state.Phase == ConnectionPhase.Faulted;
         Status = VpnStateTitle;
         Health = Connected ? "Ядро готово · доступность сервера проверяется отдельно" : "Сетевой захват SOL отключён";
+        if (!state.StateKnown) { Status = "Нет связи со службой SOL";Health = "Состояние сетевого захвата неизвестно. Движки могут продолжать работать."; }
         if (state.Error is { } error) Notice(error);
         if (state.Phase is ConnectionPhase.Connected or ConnectionPhase.Disconnected or ConnectionPhase.Faulted)
         {

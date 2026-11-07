@@ -23,7 +23,7 @@ public sealed partial class MainWindow
             await CheckAsyncToggleAsync();
             if (Environment.GetCommandLineArgs().Contains("--check-telegram"))
             {
-                _foundation.Live.Telegram.Verbose = true;
+                if (_foundation.Live.Telegram is Sol.Infrastructure.Telegram.TelegramProxyService localTelegram) localTelegram.Verbose = true;
                 Model.Page = "telegram";RefreshPage();
                 Model.ToggleTelegramCommand.Execute(null);await Model.ToggleTelegramCommand.Execution;
                 Model.CheckTelegramChatCommand.Execute(null);await Model.CheckTelegramChatCommand.Execution;

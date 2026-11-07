@@ -10,14 +10,17 @@ namespace Sol.Visual.Features.Diagnostics;
 public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly IPreferencesStore _store;
-    private readonly IMihomoDiagnostics _diagnostics;
+    private IMihomoDiagnostics _diagnostics;
+    public bool IsServiceManaged { get; private set; }
+    public void UseDiagnostics(IMihomoDiagnostics diagnostics) { _diagnostics = diagnostics;IsServiceManaged = true; }
     private PreferencesSnapshot _snapshot = new(Guid.Empty, new());
     private CancellationTokenSource? _check;
     private bool _disposed;
     private Func<ControllerAccess?>? _controller;
-    public bool HasManagedController => _controller?.Invoke() is not null;
+    public bool HasManagedController => IsServiceManaged || _controller?.Invoke() is not null;
     public void UseManagedController(Func<ControllerAccess?> controller) => _controller = controller;
     public event PropertyChangedEventHandler? PropertyChanged;
+    public event Action? PreferencesSaved;
     public UserPreferences Preferences => _snapshot.Value;
     public bool CanSave { get; private set; }
     public bool IsChecking => _check is not null;
@@ -45,6 +48,7 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception error) when (IsStorageError(error))
         { throw new InvalidOperationException("Не удалось сохранить настройки. Предыдущие настройки не заменены."); }
         CancelCheck();
+        PreferencesSaved?.Invoke();
         Changed();
     }
 

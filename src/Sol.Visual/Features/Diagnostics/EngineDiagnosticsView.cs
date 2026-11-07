@@ -42,6 +42,7 @@ public sealed class EngineDiagnosticsView : ContentControl
         });
         Content = new Border { Style = Style("Panel"), Child = Stack(Text("Ядро mihomo", "SectionTitle"), state,
             Actions(check, settings), storage, Text("Проверка API не подтверждает VPN-подключение и не меняет настройки сети.", "Caption")) };
+        settings.Visibility = model.IsServiceManaged ? Visibility.Collapsed : Visibility.Visible;
         WatchElement(this, model, () =>
         {
             state.Text = model.EngineStatus;

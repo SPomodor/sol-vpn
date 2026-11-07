@@ -116,6 +116,19 @@ public sealed class ConnectionTests
         Assert.Throws<InvalidOperationException>(() => second.Restore());
         Assert.True(journal.Load().Value.Active is not null);
     }
+    [Fact]
+    public void ReattachingSurvivingAgentAdoptsOnlyDeadOwnersJournalWithoutChangingWindows()
+    {
+        var proxy = new Proxy();var original = proxy.State;var journal = new Journal();
+        var first = Coordinator(proxy, journal);first.Acquire(17890, true);var writes = proxy.Writes;
+        var live = new SystemProxyCoordinator(proxy, journal, new(Guid.NewGuid(), 456, DateTimeOffset.UtcNow), _ => true);
+        Assert.True(live.HasLiveForeignOwner);
+        Assert.False(live.AdoptOrphanedLease(17890));
+        var second = Coordinator(proxy, journal);
+        Assert.False(second.AdoptOrphanedLease(17889));Assert.True(second.AdoptOrphanedLease(17890));
+        Assert.Equal(writes, proxy.Writes);Assert.True(second.OwnsLease);Assert.False(first.OwnsLease);
+        second.Restore();Assert.Equal(original, proxy.State);
+    }
 
     [Fact]
     public async Task ConnectionSelectsServerAndRestoresPreviousProxyOnDisconnect()

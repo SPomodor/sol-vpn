@@ -40,6 +40,28 @@ public static class FlowsealCatalog
         foreach (var revision in cache.Revisions) Validate(revision);
         return cache;
     }
+    internal static void Import(string content, string path, string assetsDirectory)
+    {
+        if (content.Length > 6_000_000) throw new InvalidDataException("Слишком большой каталог Flowseal.");
+        var candidate = path + ".import";Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.WriteAllText(candidate, content);
+            var cache = Load(candidate);
+            // BAT is translated as data; AssetPath permits only bounded lists and fake packet .bin blobs, never Lua/DLL/EXE.
+            foreach (var revision in cache.Revisions)
+            {
+                _ = Parse(revision, assetsDirectory, false, out _);
+                foreach (var (relative, blob) in revision.Files.Where(pair => FlowsealSourceAdapter.AssetPath(pair.Key)))
+                {
+                    var asset = AssetFile(assetsDirectory, revision.Commit, relative);Directory.CreateDirectory(Path.GetDirectoryName(asset)!);
+                    File.WriteAllBytes(asset, blob.Data);
+                }
+            }
+            File.Move(candidate, path, true);
+        }
+        finally { if (File.Exists(candidate)) File.Delete(candidate); }
+    }
     private static string AssetFile(string root, string commit, string path) => Path.Combine(root, commit, path.Replace('/', Path.DirectorySeparatorChar));
     private static CommunityProfile[] Parse(FlowsealRevision revision, string assetsRoot, bool verifyFiles, out string[] warnings)
     {

@@ -225,6 +225,8 @@ public sealed partial class EngineLifecycleTests : IDisposable
             [new("deny", Sol.Core.Routing.RouteKind.FullDomain, "blocked.example", Sol.Core.Routing.RouteAction.Reject)]);
         using var diagnostics = new MihomoDiagnostics();await using var engine = new MihomoEngine(Binary, _directory, diagnostics);
         await engine.StartAsync(config, controller, secret, token);
+        using var control = new MihomoControl();
+        await control.VerifyListenersAsync(controller, secret, mixed, false, token);
         async Task<string?> Request(string host)
         {
             using var client = new TcpClient();await client.ConnectAsync(IPAddress.Loopback, mixed, token);var stream = client.GetStream();

@@ -101,7 +101,13 @@ public sealed partial class ShellViewModel : IRulesListModel
     private async Task SimulateAuto(){IsAutoRunning=true;AutoStatus="Проверяем демонстрационные варианты…";AutoReviewRequested?.Invoke();await Task.Delay(900);IsAutoRunning=false;AutoStatus="Демонстрационный подбор завершён";AutoBestLabel="Лучший вариант: Flowseal (ALT11)";}
     private async Task SimulateSource(string source){CatalogSourceProgress=source;await Task.Delay(700);CatalogSourceProgress=null;Notice("Демонстрационный каталог обновлён");}
     public async Task CheckServerPingsAsync(IReadOnlyCollection<string>? ids = null){if(!_demo){await CheckLivePingsAsync(ids);return;}IsPingingServers=true;var targets=Profiles.Where(p=>ids is null || ids.Contains(p.Id)).ToArray();for(var i=0;i<targets.Length;i++){await Task.Delay(80);_pings[targets[i].Id]=(24+i*11)+" мс";Changed(nameof(ServerPing));}IsPingingServers=false;}
-    public Task InitializeAsync(){_startBackground?.Invoke();return Task.CompletedTask;}public Task ShutdownAsync()=>_connection?.DisconnectAsync() ?? Task.CompletedTask;public void Dispose() { _lifetime.Cancel();foreach (var cleanup in _liveCleanup) cleanup();_liveCleanup.Clear(); }
+    public Task InitializeAsync(){_startBackground?.Invoke();return Task.CompletedTask;}
+    public async Task ShutdownAsync()
+    {
+        try { if (_connection is not null) await _connection.DisconnectAsync(); }
+        finally { try { if (_zapretService is not null) await _zapretService.StopAsync(); } finally { _telegramService?.Stop(); } }
+    }
+    public void Dispose() { _lifetime.Cancel();foreach (var cleanup in _liveCleanup) cleanup();_liveCleanup.Clear(); }
     public void SaveServerPingSettings(ServerPingMode mode,string url,int timeout){if(!Uri.TryCreate(url,UriKind.Absolute,out _))throw new InvalidOperationException("Введите URL.");PingMode=mode;PingUrl=url;PingTimeoutMs=timeout;}
     public Task ImportAsync(string url,string name){if(!_demo)return ImportLiveAsync(url,name,null);var id=Guid.NewGuid().ToString("N");Subscriptions.Add(new(id,string.IsNullOrWhiteSpace(name)?"Новая подписка":name,url,DateTimeOffset.Now,1,"Срок не указан"));Profiles.Add(new(id+"-1",id,"Новый демонстрационный сервер"));Message="Импортировано: 1 сервер (демонстрация)";return Task.CompletedTask;}
     public Task UpdateSubscriptionAsync(SubscriptionInfo old,string url,string name){if(!_demo)return ImportLiveAsync(url,name,old.Id);var index=Subscriptions.IndexOf(old);Subscriptions[index]=old with{Url=url,Name=string.IsNullOrWhiteSpace(name)?old.Name:name};Message="Подписка обновлена (демонстрация)";return Task.CompletedTask;}

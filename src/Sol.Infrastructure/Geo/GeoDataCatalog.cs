@@ -148,4 +148,29 @@ public sealed class GeoDataCatalog : IGeoDataCatalog, IDisposable
         catch (Exception failure) when (failure is IOException or JsonException) { return []; }
     }
     public void Dispose() => _client.Dispose();
+    public async Task ImportChunkAsync(bool ip, long offset, long total, string sha256, byte[] bytes, CancellationToken token)
+    {
+        if (offset < 0 || total is <= 0 or >= 64000000 || bytes.Length is 0 or > 1048576 || offset + bytes.Length > total ||
+            sha256.Length != 64 || !sha256.All(Uri.IsHexDigit)) throw new InvalidDataException("Некорректный блок геобазы.");
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        var name = ip ? "geoip.dat" : "geosite.dat";
+        var path = Path.Combine(_directory, name + ".import");
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            if (offset != 0 && (!File.Exists(path) || new FileInfo(path).Length != offset)) throw new InvalidDataException("Нарушен порядок блоков геобазы.");
+            await using (var file = new FileStream(path, offset == 0 ? FileMode.Create : FileMode.Append, FileAccess.Write, FileShare.None))
+            { await file.WriteAsync(bytes, token).ConfigureAwait(false);file.Flush(true); }
+            if (offset + bytes.Length != total) return;
+            await using (var file = File.OpenRead(path))
+                if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Контрольная сумма переносимой базы не совпадает.");
+            if (GeoDataIndex.Read(path).Length == 0) throw new InvalidDataException("Переносимая геобаза пуста.");
+            var manifest = ReadManifest();manifest[name] = sha256;
+            File.Move(path, Path.Combine(_directory, name), true);
+            var candidate = Path.Combine(_directory, "manifest.import");
+            await File.WriteAllTextAsync(candidate, JsonSerializer.Serialize(manifest), token).ConfigureAwait(false);
+            File.Move(candidate, Path.Combine(_directory, "manifest.json"), true);
+        }
+        finally { _gate.Release(); }
+    }
 }

@@ -5,7 +5,8 @@ namespace Sol.Core.Connections;
 
 public enum CaptureMode { SystemProxy, Tun, LocalOnly }
 public enum ConnectionPhase { Disconnected, Connecting, Connected, Disconnecting, Faulted }
-public sealed record ConnectionSnapshot(ConnectionPhase Phase, string? ActiveProfileId = null, string? ActiveName = null, string? Error = null);
+public sealed record ConnectionSnapshot(ConnectionPhase Phase, string? ActiveProfileId = null, string? ActiveName = null, string? Error = null,
+    CaptureMode? Capture = null, bool? Global = null, bool StateKnown = true);
 public sealed record ProxyRuntime(string Id, string? SelectedId, int? DelayMs, bool? Alive);
 public sealed record ControllerAccess(int Port, string Secret)
 {

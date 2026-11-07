@@ -21,6 +21,7 @@ public sealed partial class ShellViewModel
         void EnsureStarted()
         {
             if (telegram.IsRunning) return;
+            if (preferences().TelegramSecret.Length > 0) telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);
             PersistSecret();
             telegram.Configure(preferences().TelegramPort, preferences().TelegramSecret);
             if (!telegram.Start()) throw new InvalidOperationException(telegram.StartError ?? "Не удалось запустить Telegram-прокси.");

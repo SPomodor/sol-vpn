@@ -31,9 +31,11 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32(1160, 840));
         var startupArgs = Environment.GetCommandLineArgs();
         var liveCapture = startupArgs.FirstOrDefault(arg => arg.StartsWith("--capture-live="))?[15..];
+        var agentCapture = startupArgs.FirstOrDefault(arg => arg.StartsWith("--capture-agent-status="))?[23..];
         var demo = preview || startupArgs.Contains("--demo") || startupArgs.Any(arg =>
             arg.StartsWith("--capture=") || arg.StartsWith("--capture-headers=") || arg.StartsWith("--state=") || arg.StartsWith("--dialog="));
-        _foundation = new Infrastructure.FoundationRuntime(demo, liveCapture is null ? null : Path.Combine(Path.GetFullPath(liveCapture), "data", Guid.NewGuid().ToString("N")));
+        var isolatedCapture = liveCapture ?? agentCapture;
+        _foundation = new Infrastructure.FoundationRuntime(demo, isolatedCapture is null ? null : Path.Combine(Path.GetFullPath(isolatedCapture), "data", Guid.NewGuid().ToString("N")), useAgent: agentCapture is not null);
         Model = new ShellViewModel(demo);
         var preferences = _foundation.Model.Preferences;
         Model.PingMode = preferences.PingMode;
@@ -56,10 +58,11 @@ public sealed partial class MainWindow : Window
                 copyText: value => Infrastructure.Clipboard.SetText(value), geo: live.Geo, domains: live.Domains, zapret: live.Zapret);
             Model.RequestElevation = RequestElevationAsync;
             live.Notice += text => DispatcherQueue.TryEnqueue(() => Model.Notice(text));
+            if (live.StartupNotice is { } notice) Model.Notice(notice);
         }
         if (_foundation.StartupError is { } startupError) Model.SetStartupError(startupError);
         Model.ConfigureDiagnostics(value => Infrastructure.Clipboard.SetText(value), () => _foundation.Model.Preferences,
-            () => $"API mihomo: {_foundation.Model.EngineStatus}\nХранилище: {_foundation.Model.StorageStatus}\nСохранение доступно: {_foundation.Model.CanSave}\nПрава администратора: {Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated()}\nОшибка запуска: {_foundation.StartupError ?? "нет"}");
+            () => $"Управление: {_foundation.Live?.AgentStatus}\nAPI mihomo: {_foundation.Model.EngineStatus}\nХранилище: {_foundation.Model.StorageStatus}\nСохранение доступно: {_foundation.Model.CanSave}\nПрава администратора интерфейса: {Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated()}\nОшибка запуска: {_foundation.StartupError ?? "нет"}\nЖурнал службы:\n{string.Join('\n', _foundation.Live?.AgentLogs ?? [])}");
         _root.RequestedTheme = LoadTheme();
         if (Enum.TryParse<ElementTheme>(Environment.GetCommandLineArgs().FirstOrDefault(a => a.StartsWith("--theme="))?[8..], true, out var previewTheme)) _root.RequestedTheme = previewTheme;
         Content = _root;
@@ -108,6 +111,7 @@ public sealed partial class MainWindow : Window
         _root.Loaded += async (_, _) =>
         {
             if (liveCapture is not null) { await CaptureLiveAsync(Path.GetFullPath(liveCapture));return; }
+            if (agentCapture is not null) { await CaptureAgentStatusAsync(Path.GetFullPath(agentCapture));return; }
             var headerCapture = args.FirstOrDefault(a => a.StartsWith("--capture-headers="))?[18..];
             if (headerCapture != null) { await CaptureCompactHeadersAsync(Path.GetFullPath(headerCapture));return; }
             var capture = args.FirstOrDefault(a => a.StartsWith("--capture="))?[10..];

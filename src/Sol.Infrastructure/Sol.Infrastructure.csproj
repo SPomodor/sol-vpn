@@ -4,6 +4,7 @@
     <EmbeddedResource Include="..\..\engines\zapret2.json" LogicalName="SOL.zapret2.json" />
     <ProjectReference Include="..\Sol.Core\Sol.Core.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
   </ItemGroup>

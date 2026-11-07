@@ -40,6 +40,11 @@ public sealed class ZapretService : IZapretService
     }
     public string[] GetArguments(string id) => _community.Find(id)?.Arguments.ToArray()
         ?? throw new InvalidOperationException("Редактирование доступно для стратегий каталога.");
+    public void ImportLegacyCatalogs(Sol.Infrastructure.Agent.AgentCatalogMigration migration)
+    {
+        if (Snapshot.Running || Snapshot.Transition) throw new InvalidOperationException("Перенос стратегий доступен при выключенном zapret2.");
+        LegacyCatalogMigration.Import(_dataDirectory, _community, migration);CatalogChanged?.Invoke();
+    }
 
     public async Task StartAsync(ZapretRequest request, CancellationToken token)
     {
