@@ -20,6 +20,16 @@ public sealed class ProfileTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(send(request));
     }
+    [Fact]
+    public async Task ChoosingServerAlsoUpdatesSubscriptionsPrimarySelector()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        await catalog.ImportAsync("proxies:\n- {name: One, type: socks5, server: 127.0.0.1, port: 9001}\n- {name: Two, type: socks5, server: 127.0.0.1, port: 9002}\nproxy-groups:\n- {name: PROXY, type: select, proxies: [One, Two]}", "Test", null, default);
+        var second = catalog.State.Profiles.Single(profile => profile.Name == "Two");
+        await catalog.SelectAsync(second.Id);
+        Assert.Equal(second.Id, catalog.State.Groups.Single().SelectedMemberId);
+        Assert.Equal(second.Id, catalog.State.SelectedId);
+    }
 
     [Theory]
     [InlineData("000001", "000001")]
@@ -200,3 +210,4 @@ public sealed class ProfileTests : IDisposable
         Assert.True(config.RootElement.GetProperty("sniffer").GetProperty("enable").GetBoolean());
     }
 }
+

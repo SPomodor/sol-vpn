@@ -55,7 +55,25 @@ public sealed class MihomoControl : IMihomoControl, IDisposable
     }
     public async Task SelectGroupAsync(int port, string secret, string groupName, string memberName, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(port, secret, HttpMethod.Put, "/proxies/" + Uri.EscapeDataString(groupName), new { name = memberName }, 5000, cancellationToken);
+        var path = "/proxies/" + Uri.EscapeDataString(groupName);
+        async Task<string?> Current()
+        {
+            using var response = await SendAsync(port, secret, HttpMethod.Get, path, null, 5000, cancellationToken);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return json.RootElement.TryGetProperty("now", out var value) ? value.GetString() : null;
+        }
+        if (await Current() == memberName) return;
+        using (var response = await SendAsync(port, secret, HttpMethod.Put, path, new { name = memberName }, 5000, cancellationToken)) { }
+        if (await Current() != memberName) throw new InvalidOperationException("mihomo не подтвердил выбор сервера в группе.");
+        using var connections = await SendAsync(port, secret, HttpMethod.Get, "/connections", null, 5000, cancellationToken);
+        using var document = JsonDocument.Parse(await connections.Content.ReadAsStringAsync(cancellationToken));
+        if (document.RootElement.TryGetProperty("connections", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var connection in rows.EnumerateArray())
+                if (connection.TryGetProperty("chains", out var chains) && chains.ValueKind == JsonValueKind.Array &&
+                    chains.EnumerateArray().Any(chain => chain.GetString() == groupName) && connection.TryGetProperty("id", out var id) && id.GetString() is { } connectionId)
+                {
+                    using var closed = await SendAsync(port, secret, HttpMethod.Delete, "/connections/" + Uri.EscapeDataString(connectionId), null, 5000, cancellationToken);
+                }
     }
     public async Task SetTunAsync(int port, string secret, bool enabled, CancellationToken cancellationToken)
     {

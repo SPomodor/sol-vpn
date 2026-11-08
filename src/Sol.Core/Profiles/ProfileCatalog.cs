@@ -87,7 +87,12 @@ public sealed partial class ProfileCatalog
     }
 
     public Task SelectAsync(string id, CancellationToken token = default) => UpdateAsync(state =>
-        state.Profiles.Any(p => p.Id == id) ? state with { SelectedId = id, SelectedGroupId = null } : throw new InvalidOperationException("Сервер больше не существует."), token);
+    {
+        var profile = state.Profiles.FirstOrDefault(p => p.Id == id) ?? throw new InvalidOperationException("Сервер больше не существует.");
+        var primary = state.Groups.FirstOrDefault(g => g.SubscriptionId == profile.SubscriptionId && g.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase));
+        return state with { SelectedId = id, SelectedGroupId = null,
+            Groups = state.Groups.Select(g => g.Id == primary?.Id && g.Kind == ProxyGroupKind.Select && g.Members.Contains(id) ? g with { SelectedMemberId = id } : g).ToArray() };
+    }, token);
     public Task ToggleFavoriteAsync(string id, CancellationToken token = default) => UpdateAsync(state =>
     {
         if (!state.Profiles.Any(p => p.Id == id)) throw new InvalidOperationException("Сервер больше не существует.");
