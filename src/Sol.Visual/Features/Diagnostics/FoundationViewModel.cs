@@ -23,6 +23,7 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
     public event Action? PreferencesSaved;
     public UserPreferences Preferences => _snapshot.Value;
     public bool CanSave { get; private set; }
+    public bool IsFirstRun { get; private set; }
     public bool IsChecking => _check is not null;
     public string StorageStatus { get; private set; }
     public string EngineStatus { get; private set; } = "API mihomo ещё не проверялся";
@@ -32,7 +33,7 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
         _store = store;
         _diagnostics = diagnostics;
         StorageStatus = demo ? "Режим demo/QA · настройки только в памяти" : "Настройки защищены учётной записью Windows";
-        try { _snapshot = store.Load(); CanSave = true; }
+        try { _snapshot = store.Load();IsFirstRun = _snapshot.Revision == Guid.Empty; CanSave = true; }
         catch (Exception error) when (IsStorageError(error))
         {
             StorageStatus = "Настройки не прочитаны. Сохранение заблокировано, исходный файл не изменён.";

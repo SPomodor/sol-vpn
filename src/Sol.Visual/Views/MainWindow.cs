@@ -124,7 +124,17 @@ public sealed partial class MainWindow : Window
             if (capture != null) { await CapturePreviewAsync(Path.GetFullPath(capture));return; }
             if (!demo)
             {
-                try { if (_interfaceStartup.Enabled) _interfaceStartup.Configure(true, Environment.ProcessPath!, _foundation.Model.Preferences.StartInterfaceInTray); }
+                try
+                {
+                    if (_foundation.Model.CanSave && _foundation.Model.IsFirstRun)
+                    {
+                        var alreadyEnabled = _interfaceStartup.Enabled;
+                        _interfaceStartup.Configure(true, Environment.ProcessPath!, _foundation.Model.Preferences.StartInterfaceInTray);
+                        try { _foundation.Model.SavePreferences(_foundation.Model.Preferences); }
+                        catch { if (!alreadyEnabled) _interfaceStartup.Configure(false, Environment.ProcessPath!, false);throw; }
+                    }
+                    else if (_interfaceStartup.Enabled) _interfaceStartup.Configure(true, Environment.ProcessPath!, _foundation.Model.Preferences.StartInterfaceInTray);
+                }
                 catch (Exception error) { Model.ReportOperationError(error); }
                 if (args.Contains("--startup") && args.Contains("--start-in-tray") && _tray is not null) AppWindow.Hide();
             }

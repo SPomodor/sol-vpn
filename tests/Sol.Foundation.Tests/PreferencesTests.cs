@@ -9,6 +9,15 @@ public sealed class PreferencesTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "Sol.Foundation.Tests", Guid.NewGuid().ToString("N"));
     private ProtectedPreferencesStore Store => new(_directory);
+    [Fact]
+    public void StartupDefaultsAreOnButExplicitOptOutSurvivesReload()
+    {
+        var initial = Store.Load();
+        Assert.True(initial.Value.StartInterfaceInTray);Assert.True(initial.Value.RestoreVpnAfterRestart);
+        Assert.False(initial.Value.VpnWasConnected);
+        Store.Save(initial.Value with { StartInterfaceInTray = false, RestoreVpnAfterRestart = false }, initial.Revision);
+        Assert.False(Store.Load().Value.StartInterfaceInTray);Assert.False(Store.Load().Value.RestoreVpnAfterRestart);
+    }
 
     [Fact]
     public void SettingsSurviveNewStoreInstanceWithoutPlaintextSecrets()
