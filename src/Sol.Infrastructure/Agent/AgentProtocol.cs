@@ -47,8 +47,11 @@ public static class AgentProtocol
         {
             if (info.Type == typeof(UserPreferences))
             {
-                var uiOnly = info.Properties.FirstOrDefault(property => property.Name == nameof(UserPreferences.StartInterfaceInTray));
-                if (uiOnly is not null) info.Properties.Remove(uiOnly);
+                foreach (var name in new[] { nameof(UserPreferences.StartInterfaceInTray), nameof(UserPreferences.RestoreVpnAfterRestart), nameof(UserPreferences.VpnWasConnected) })
+                {
+                    var uiOnly = info.Properties.FirstOrDefault(property => property.Name == name);
+                    if (uiOnly is not null) info.Properties.Remove(uiOnly);
+                }
             }
         } } },
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }

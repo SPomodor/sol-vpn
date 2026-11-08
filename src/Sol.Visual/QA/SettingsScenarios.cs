@@ -26,6 +26,14 @@ public sealed partial class MainWindow
         await CheckToggle("Предупреждать о другом прокси", () => Model.WarnProxyConflict, () => _foundation.Model.Preferences.WarnProxyConflict);
         await CheckToggle("Объединять подписки", () => Model.MergeSubscriptions, () => _foundation.Model.Preferences.MergeSubscriptions);
         await CheckToggle("Автообновление подписок", () => Model.AutoRefreshSubscriptions, () => _foundation.Model.Preferences.AutoRefreshSubscriptions);
+        var trayRow = VisualElements<Border>(_pageHost).Single(row => row.Name == "SettingsRow" && row.Tag?.ToString() == "При автозапуске сворачивать в трей");
+        if (trayRow.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Tray startup row remains visible with interface startup off.");
+        var autoUi = Toggle("Запускать интерфейс при входе в Windows");
+        ((IToggleProvider)new ToggleSwitchAutomationPeer(autoUi).GetPattern(PatternInterface.Toggle)).Toggle();await Task.Delay(30);
+        if (!_interfaceStartup.Enabled || trayRow.Visibility != Visibility.Visible) throw new InvalidOperationException("Enabling isolated interface startup did not reveal the tray row.");
+        await CheckToggle("Восстанавливать VPN после перезагрузки", () => _foundation.Model.Preferences.RestoreVpnAfterRestart, () => _foundation.Model.Preferences.RestoreVpnAfterRestart);
+        ((IToggleProvider)new ToggleSwitchAutomationPeer(autoUi).GetPattern(PatternInterface.Toggle)).Toggle();await Task.Delay(30);
+        if (_interfaceStartup.Enabled || trayRow.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Disabling interface startup did not hide the tray row.");
         var interval = FindVisual<NumberBox>(_pageHost, control => control.Name == "SubscriptionRefreshHours")!;
         var automatic = Model.AutoRefreshSubscriptions;var minutes = Model.SubscriptionRefreshMinutes;
         Toggle("Автообновление подписок").IsOn = false;

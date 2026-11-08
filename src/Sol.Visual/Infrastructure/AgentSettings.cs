@@ -8,7 +8,7 @@ namespace Sol.Visual;
 public sealed partial class MainWindow
 {
     private bool _installingAgent;
-    private readonly Sol.Infrastructure.Windows.InterfaceStartup _interfaceStartup = new();
+    private readonly Sol.Infrastructure.Windows.InterfaceStartup _interfaceStartup;
     private FrameworkElement AgentSettings()
     {
         var install = Button(AgentInstallation.IsInstalled ? "Обновить службу" : "Установить службу", async () =>
@@ -71,6 +71,14 @@ public sealed partial class MainWindow
             }
             finally { Model.Changed(null); }
         }, () => !Model.IsDemo && _interfaceStartup.Enabled);
+        var trayRow = SettingRow("При автозапуске сворачивать в трей", "SOL будет доступен через значок рядом с часами. Обычный запуск по ярлыку открывает окно.", trayStartup, "\uE8B7", true);
+        Watch(() => trayRow.Visibility = !Model.IsDemo && _interfaceStartup.Enabled ? Visibility.Visible : Visibility.Collapsed);
+        var restoreVpn = SettingsToggle("Восстанавливать VPN после перезагрузки", () => _foundation.Model.Preferences.RestoreVpnAfterRestart, value =>
+        {
+            try { _foundation.Model.SavePreferences(_foundation.Model.Preferences with { RestoreVpnAfterRestart = value, VpnWasConnected = Model.Connected }); }
+            catch (Exception error) { Model.ReportOperationError(error); }
+            finally { Model.Changed(null); }
+        }, () => !Model.IsDemo && _interfaceStartup.Enabled && !Model.IsBusy);
         var start = Button("Запустить службу", async () =>
         {
             _installingAgent = true;Model.Changed(null);
@@ -82,8 +90,27 @@ public sealed partial class MainWindow
         return SettingsSection("Запуск и фоновая работа",
             SettingRow("Запускать службу с Windows", "Готовить сетевые компоненты до входа в систему. Изменение требует подтверждения Windows и не останавливает работающую службу.", autoAgent, "\uE713", true),
             SettingRow("Запускать интерфейс при входе в Windows", "Только для вашей учётной записи, без прав администратора.", autoUi, "\uE7F4", true),
-            SettingRow("При автозапуске сворачивать в трей", "SOL будет доступен через значок рядом с часами. Обычный запуск по ярлыку открывает окно.", trayStartup, "\uE8B7", true),
+            trayRow,
+            SettingRow("Восстанавливать VPN после перезагрузки", "При автозапуске SOL подключаться, если VPN был включён. Нужен автозапуск интерфейса; ручное отключение VPN отменяет восстановление.", restoreVpn, "\uE777", true),
             SettingRow("SOL Agent", "Системные права для mihomo и zapret2. Работает независимо от окна приложения.", install, "\uE713"),
-            SettingRow("Состояние службы", "Автозапуск службы и интерфейса не включает VPN автоматически.", Stack(status, start, restart), "\uE9D9", true));
+            SettingRow("Состояние службы", "Автоподключение управляется настройкой восстановления VPN.", Stack(status, start, restart), "\uE9D9", true));
+    }
+    private async Task RestoreStartupVpnAsync()
+    {
+        var preferences = _foundation.Model.Preferences;
+        if (!preferences.RestoreVpnAfterRestart || !preferences.VpnWasConnected || Model.Connected || _foundation.Live is null) return;
+        try
+        {
+            if (_foundation.Live.UsesAgent)
+            {
+                if (!await AgentInstallation.WaitUntilReadyAsync()) { Model.Notice("VPN не восстановлен: служба SOL не готова к подключению.");return; }
+            }
+            else if (Model.IsTun && !Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated())
+            { Model.Notice("Для автоматического восстановления TUN установите службу SOL Agent.");return; }
+            var latest = _foundation.Model.Preferences;
+            if (_exiting || Model.Connected || !latest.RestoreVpnAfterRestart || !latest.VpnWasConnected) return;
+            await Model.RestoreVpnAsync();
+        }
+        catch (Exception error) { Model.ReportOperationError(error); }
     }
 }

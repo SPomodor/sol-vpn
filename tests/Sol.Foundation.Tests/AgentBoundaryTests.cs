@@ -17,6 +17,8 @@ public sealed class AgentBoundaryTests
     {
         var payload = AgentProtocol.Pack(new Sol.Core.Settings.UserPreferences { StartInterfaceInTray = false });
         Assert.False(payload.TryGetProperty("StartInterfaceInTray", out _));
+        Assert.False(payload.TryGetProperty("RestoreVpnAfterRestart", out _));
+        Assert.False(payload.TryGetProperty("VpnWasConnected", out _));
     }
     [Fact]
     public async Task FramesRoundtripAndRejectOversizedLengthBeforeAllocating()

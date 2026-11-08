@@ -21,6 +21,20 @@ public static class AgentInstallation
     public static async Task<bool> ConfigureStartupAsync(bool automatic)
         => await ManageAsync("--startup-mode", automatic ? "auto" : "manual").ConfigureAwait(false);
     public static Task<bool> StartAsync() => ManageAsync("--start");
+    public static async Task<bool> WaitUntilReadyAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var client = new AgentClient();
+        while (!timeout.IsCancellationRequested)
+        {
+            try { await client.CallAsync<AgentStatus>(AgentOperation.Status, token: timeout.Token).ConfigureAwait(false);return true; }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return false; }
+            catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception or UnauthorizedAccessException or OperationCanceledException) { }
+            try { await Task.Delay(500, timeout.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return false; }
+        }
+        return false;
+    }
     private static async Task<bool> ManageAsync(params string[] arguments)
     {
         var info = new ProcessStartInfo(Executable) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };

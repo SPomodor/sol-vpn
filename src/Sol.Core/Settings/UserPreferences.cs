@@ -13,6 +13,8 @@ public sealed record UserPreferences
     public bool GlobalRouting { get; init; }
     public string Theme { get; init; } = "Default";
     public bool StartInterfaceInTray { get; init; } = true;
+    public bool RestoreVpnAfterRestart { get; init; }
+    public bool VpnWasConnected { get; init; }
     public bool AllowLiveConfiguration { get; init; } = true;
     public bool WarnProxyConflict { get; init; } = true;
     public bool AutoPreferVpn { get; init; } = true;

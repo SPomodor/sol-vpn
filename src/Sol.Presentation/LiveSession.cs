@@ -27,6 +27,7 @@ public sealed partial class ShellViewModel
     public Guid RulesRevision => _ruleBook?.Revision ?? Guid.Empty;
     public bool IsReady => _demo || _catalog is not null;
     public Func<string, Task<bool>>? RequestElevation { get; set; }
+    public Action<bool>? RememberVpnState { get; set; }
     public Command RefreshSubscriptionCommand { get; private set; } = new(_ => { }, () => false);
 
     public void AttachLive(ProfileCatalog catalog, RuleBook rules, IConnectionService connection,
@@ -53,12 +54,17 @@ public sealed partial class ShellViewModel
         _liveCleanup.Add(() => { catalog.Changed -= CatalogChanged;rules.Changed -= RulesChanged;connection.Changed -= ConnectionChanged; });
         ConnectCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
-            if (Connected) await connection.DisconnectAsync(_lifetime.Token);
+            if (Connected)
+            {
+                try { RememberVpnState?.Invoke(false); }
+                finally { await connection.DisconnectAsync(_lifetime.Token); }
+            }
             else
             {
                 if (IsTun && RequestElevation is not null && await RequestElevation("vpn")) return;
                 await SelectVisibleSourceAsync();
                 await connection.ConnectAsync(BuildRequest(), ConfirmProxyConflict(), _lifetime.Token);
+                RememberVpnState?.Invoke(true);
             }
         }), ReportError, () => !IsBusy);
         ReconnectCommand = Command.FromAsync(_ => RunLiveAsync(async () => { await SelectVisibleSourceAsync();await connection.ReconnectAsync(BuildRequest(), _lifetime.Token); }), ReportError,

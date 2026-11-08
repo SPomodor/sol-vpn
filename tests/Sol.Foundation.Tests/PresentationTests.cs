@@ -41,8 +41,9 @@ public sealed class PresentationTests : IDisposable
         public int Disconnects;
         public ConnectionRequest? LastRequest;
         public int Requests;
+        public bool LastProxyApproval;
         public Task ConnectAsync(ConnectionRequest request, bool approved, CancellationToken token)
-        { LastRequest = request;Requests++;Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
+        { LastProxyApproval = approved;LastRequest = request;Requests++;Snapshot = new(ConnectionPhase.Connected, request.SelectedId, request.Profiles.First(p => p.Id == request.SelectedId).Name);Changed?.Invoke(Snapshot);return Task.CompletedTask; }
         public Task SwitchAsync(ConnectionRequest request, CancellationToken token) => SwitchHandler?.Invoke(request) ?? ConnectAsync(request, false, token);
         public Task ReconnectAsync(ConnectionRequest request, CancellationToken token) => ConnectAsync(request, false, token);
         public Task DisconnectAsync(CancellationToken token = default)
@@ -51,6 +52,24 @@ public sealed class PresentationTests : IDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    [Fact]
+    public async Task RememberedVpnSurvivesShutdownAndRestoreDoesNotGrantProxyReplacement()
+    {
+        var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
+        var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
+        var connection = new Connection();
+        using var model = new ShellViewModel(false);
+        model.AttachLive(catalog, rules, connection, new Probe(), action => action(), (_, _) => { });
+        await model.ImportAsync("socks5://127.0.0.1:9001#Test", "Test");
+        var remembered = false;model.RememberVpnState = value => remembered = value;
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.True(remembered);
+        await model.ShutdownAsync();Assert.True(remembered);Assert.False(model.Connected);
+        await model.RestoreVpnAsync();Assert.True(model.Connected);Assert.False(connection.LastProxyApproval);
+        var requests = connection.Requests;await model.RestoreVpnAsync();Assert.Equal(requests, connection.Requests);
+        model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
+        Assert.False(remembered);Assert.False(model.Connected);
+    }
     private sealed class BrokenCachedGeo : IGeoDataCatalog
     {
         public int Reads;

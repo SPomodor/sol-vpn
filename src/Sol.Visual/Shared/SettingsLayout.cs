@@ -32,11 +32,26 @@ internal static partial class UiElements
     internal static FrameworkElement SettingsGroup(params UIElement[] rows)
     {
         var content = new StackPanel { Spacing = 0 };
+        var entries = new List<(UIElement Row, Border? Divider)>();
         foreach (var row in rows)
         {
-            if (content.Children.Count > 0) content.Children.Add(new Border { Style = Style("Divider"), Margin = new(50, 0, 16, 0) });
+            Border? divider = null;
+            if (content.Children.Count > 0) { divider = new Border { Style = Style("Divider"), Margin = new(50, 0, 16, 0) };content.Children.Add(divider); }
             content.Children.Add(row);
+            entries.Add((row, divider));
+            row.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => SyncDividers());
         }
+        void SyncDividers()
+        {
+            var previousVisible = false;
+            foreach (var entry in entries)
+            {
+                var visible = entry.Row.Visibility == Visibility.Visible;
+                if (entry.Divider is not null) entry.Divider.Visibility = visible && previousVisible ? Visibility.Visible : Visibility.Collapsed;
+                previousVisible |= visible;
+            }
+        }
+        SyncDividers();
         return new Border { Style = Style("Panel"), Padding = new(0), Child = content };
     }
     internal static FrameworkElement SettingsSection(string title, params UIElement[] rows)

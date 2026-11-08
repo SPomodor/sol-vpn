@@ -46,6 +46,8 @@ public sealed class AgentConnection : IConnectionService
         try
         {
             EnsureProxyOwnership();
+            if (operation == AgentOperation.Connect && _session.State.Connection.Phase == ConnectionPhase.Disconnected && _proxy.HasRecovery && !_proxy.OwnsLease)
+                _proxy.Restore(); // Recover only the dead UI owner's journal; changed third-party proxy settings are left intact.
             var prefs = _preferences();
             var baseline = _proxy.CurrentSettings;
             if (request.Capture == CaptureMode.SystemProxy && owned && (!_proxy.OwnsCurrentSettings || baseline.Server != $"127.0.0.1:{prefs.MixedPort}"))

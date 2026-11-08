@@ -36,8 +36,14 @@ public sealed partial class MainWindow : Window
             arg.StartsWith("--capture=") || arg.StartsWith("--capture-headers=") || arg.StartsWith("--state=") || arg.StartsWith("--dialog="));
         var isolatedCapture = liveCapture ?? agentCapture;
         _foundation = new Infrastructure.FoundationRuntime(demo, isolatedCapture is null ? null : Path.Combine(Path.GetFullPath(isolatedCapture), "data", Guid.NewGuid().ToString("N")), useAgent: agentCapture is not null);
+        _interfaceStartup = new(isolatedCapture is null ? null : Path.Combine(_foundation.DataDirectory, "startup"));
         Model = new ShellViewModel(demo);
         var preferences = _foundation.Model.Preferences;
+        Model.RememberVpnState = connected =>
+        {
+            var current = _foundation.Model.Preferences;
+            if (current.VpnWasConnected != connected) _foundation.Model.SavePreferences(current with { VpnWasConnected = connected });
+        };
         Model.PingMode = preferences.PingMode;
         Model.PingUrl = preferences.PingUrl;
         Model.PingTimeoutMs = preferences.PingTimeoutMs;
@@ -123,6 +129,11 @@ public sealed partial class MainWindow : Window
                 if (args.Contains("--startup") && args.Contains("--start-in-tray") && _tray is not null) AppWindow.Hide();
             }
             if (!preview) await Model.InitializeAsync();
+            if (!preview && !demo)
+            {
+                if (Model.Connected) Model.RememberVpnState?.Invoke(true);
+                if (args.Contains("--startup")) await RestoreStartupVpnAsync();
+            }
             if (!preview && !demo) await ResumeElevatedActionAsync(args);
             var dialogName=args.FirstOrDefault(arg=>arg.StartsWith("--dialog="))?[9..];
             if(dialogName!=null)await ShowDesignDialogAsync(dialogName);
