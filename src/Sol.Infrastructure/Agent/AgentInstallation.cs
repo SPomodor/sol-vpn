@@ -10,6 +10,30 @@ public static class AgentInstallation
 {
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SOL", "Agent");
     public static string Executable => Path.Combine(DirectoryPath, "Sol.Agent.exe");
+    public static bool AutomaticStart
+    {
+        get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.StartType == ServiceStartMode.Automatic; }
+    }
+    public static bool Running
+    {
+        get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.Status == ServiceControllerStatus.Running; }
+    }
+    public static async Task<bool> ConfigureStartupAsync(bool automatic)
+        => await ManageAsync("--startup-mode", automatic ? "auto" : "manual").ConfigureAwait(false);
+    public static Task<bool> StartAsync() => ManageAsync("--start");
+    private static async Task<bool> ManageAsync(params string[] arguments)
+    {
+        var info = new ProcessStartInfo(Executable) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        try
+        {
+            using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось открыть управление службой.");
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidOperationException("Windows не применила настройку службы. Проверьте, что установлена свежая версия агента.");
+            return true;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223) { return false; }
+    }
     public static bool IsInstalled
     {
         get
@@ -24,7 +48,7 @@ public static class AgentInstallation
         get
         {
             if (!IsInstalled) return "Не установлена";
-            try { using var service = new ServiceController(AgentProtocol.ServiceName);return service.Status == ServiceControllerStatus.Running ? "Работает · автозапуск Windows · SYSTEM" : "Остановлена"; }
+            try { using var service = new ServiceController(AgentProtocol.ServiceName);return (service.Status == ServiceControllerStatus.Running ? "Работает" : "Остановлена") + (service.StartType == ServiceStartMode.Automatic ? " · автоматически" : " · вручную") + " · SYSTEM"; }
             catch (InvalidOperationException) { return "Регистрация службы не завершена"; }
         }
     }

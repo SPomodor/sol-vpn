@@ -8,6 +8,12 @@ namespace Sol.Agent;
 
 internal static class Installer
 {
+    public static void ConfigureStartup(string mode)
+    {
+        RequireAdmin();if (mode is not ("auto" or "manual")) throw new ArgumentException("Неизвестный режим запуска.");
+        Sc("config", AgentProtocol.ServiceName, "start=", mode == "auto" ? "auto" : "demand");
+    }
+    public static void Start() { RequireAdmin();Sc("start", AgentProtocol.ServiceName); }
     public static void Install(SecurityIdentifier owner)
     {
         RequireAdmin();
@@ -29,7 +35,9 @@ internal static class Installer
         File.WriteAllText(Path.Combine(target, "owner.sid"), owner.Value);
         SecureDirectory(target);
         var binary = "\"" + AgentInstallation.Executable + "\"";
-        Sc(ServiceExists() ? "config" : "create", AgentProtocol.ServiceName, "binPath=", binary, "start=", "auto", "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
+        var startup = "auto";
+        if (ServiceExists()) { using var existing = new ServiceController(AgentProtocol.ServiceName);startup = existing.StartType == ServiceStartMode.Automatic ? "auto" : "demand"; }
+        Sc(ServiceExists() ? "config" : "create", AgentProtocol.ServiceName, "binPath=", binary, "start=", startup, "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
         Sc("description", AgentProtocol.ServiceName, "Сетевые движки SOL: mihomo и zapret2. Управление доступно только владельцу установки.");
         Sc("failure", AgentProtocol.ServiceName, "reset=", "86400", "actions=", "restart/5000/restart/15000/restart/60000");
         Sc("failureflag", AgentProtocol.ServiceName, "1");

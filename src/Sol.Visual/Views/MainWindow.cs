@@ -116,6 +116,12 @@ public sealed partial class MainWindow : Window
             if (headerCapture != null) { await CaptureCompactHeadersAsync(Path.GetFullPath(headerCapture));return; }
             var capture = args.FirstOrDefault(a => a.StartsWith("--capture="))?[10..];
             if (capture != null) { await CapturePreviewAsync(Path.GetFullPath(capture));return; }
+            if (!demo)
+            {
+                try { if (_interfaceStartup.Enabled) _interfaceStartup.Configure(true, Environment.ProcessPath!, _foundation.Model.Preferences.StartInterfaceInTray); }
+                catch (Exception error) { Model.ReportOperationError(error); }
+                if (args.Contains("--startup") && args.Contains("--start-in-tray") && _tray is not null) AppWindow.Hide();
+            }
             if (!preview) await Model.InitializeAsync();
             if (!preview && !demo) await ResumeElevatedActionAsync(args);
             var dialogName=args.FirstOrDefault(arg=>arg.StartsWith("--dialog="))?[9..];

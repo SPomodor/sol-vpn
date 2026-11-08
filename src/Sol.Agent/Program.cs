@@ -13,6 +13,8 @@ internal static class Program
         {
             if (args.Length == 2 && args[0] == "--install") { Installer.Install(new SecurityIdentifier(args[1]));return 0; }
             if (args.SequenceEqual(new[] { "--uninstall" })) { Installer.Uninstall();return 0; }
+            if (args.Length == 2 && args[0] == "--startup-mode" && args[1] is "auto" or "manual") { Installer.ConfigureStartup(args[1]);return 0; }
+            if (args.SequenceEqual(new[] { "--start" })) { Installer.Start();return 0; }
             if (Environment.UserInteractive) throw new InvalidOperationException("SOL Agent запускается диспетчером служб Windows.");
             ServiceBase.Run(new AgentService());return 0;
         }

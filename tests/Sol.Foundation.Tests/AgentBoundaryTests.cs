@@ -13,6 +13,12 @@ namespace Sol.Foundation.Tests;
 public sealed class AgentBoundaryTests
 {
     [Fact]
+    public void InterfaceStartupPreferenceDoesNotChangeAgentWireContract()
+    {
+        var payload = AgentProtocol.Pack(new Sol.Core.Settings.UserPreferences { StartInterfaceInTray = false });
+        Assert.False(payload.TryGetProperty("StartInterfaceInTray", out _));
+    }
+    [Fact]
     public async Task FramesRoundtripAndRejectOversizedLengthBeforeAllocating()
     {
         var request = new AgentRequest(AgentProtocol.Version, Guid.NewGuid(), AgentOperation.Status, AgentProtocol.Pack(false));

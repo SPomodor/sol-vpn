@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Sol.Core.Connections;
 using Sol.Core.Diagnostics;
 using Sol.Core.Profiles;
@@ -42,6 +43,14 @@ public static class AgentProtocol
     public static readonly JsonSerializerOptions Json = new()
     {
         MaxDepth = 48, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { info =>
+        {
+            if (info.Type == typeof(UserPreferences))
+            {
+                var uiOnly = info.Properties.FirstOrDefault(property => property.Name == nameof(UserPreferences.StartInterfaceInTray));
+                if (uiOnly is not null) info.Properties.Remove(uiOnly);
+            }
+        } } },
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
     public static JsonElement Pack<T>(T value) => JsonSerializer.SerializeToElement(value, Json);

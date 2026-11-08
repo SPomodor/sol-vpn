@@ -12,6 +12,7 @@ public sealed record UserPreferences
     public bool UseTun { get; init; }
     public bool GlobalRouting { get; init; }
     public string Theme { get; init; } = "Default";
+    public bool StartInterfaceInTray { get; init; } = true;
     public bool AllowLiveConfiguration { get; init; } = true;
     public bool WarnProxyConflict { get; init; } = true;
     public bool AutoPreferVpn { get; init; } = true;
