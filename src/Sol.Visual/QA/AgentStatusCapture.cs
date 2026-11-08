@@ -18,7 +18,7 @@ public sealed partial class MainWindow
             if (before.Connection.Phase != Sol.Core.Connections.ConnectionPhase.Disconnected || before.Zapret.Running || before.TelegramRunning)
                 throw new InvalidOperationException("Read-only capture requires an idle service.");
             Model.Page = "settings";RefreshPage();await Task.Delay(100);
-            if (!VisualElements<TextBlock>(_pageHost).Any(text => text.Text.Contains("SYSTEM"))) throw new InvalidOperationException("Service status is not visible.");
+            if (!VisualElements<TextBlock>(_pageHost).Any(text => text.Name == "AgentServiceStatus" && text.Text == "Работает")) throw new InvalidOperationException("Service status is not visible.");
             var settingsScroll = FindVisual<ScrollViewer>(_pageHost, _ => true)!;settingsScroll.ChangeView(null, settingsScroll.ScrollableHeight, null, true);await Task.Delay(100);
             await CaptureAsync(Path.Combine(directory, "agent-settings.png"), _root);
             Model.Page = "diagnostics";RefreshPage();await Task.Delay(100);

@@ -41,16 +41,29 @@ public sealed partial class MainWindow
             restart.Visibility = AgentInstallation.IsInstalled && _foundation.Live?.UsesAgent != true ? Visibility.Visible : Visibility.Collapsed;
             restart.IsEnabled = idle;
         });
-        var status = Live(() => (_foundation.Live?.UsesAgent == true ? AgentInstallation.Status : AgentInstallation.IsInstalled ? "Установлена · перезапустите SOL" : "Не установлена") + (_serviceSettingsMessage.Length > 0 ? "\n" + _serviceSettingsMessage : ""), "Caption");
+        var statusLabel = Text("", "Caption");statusLabel.Name = "AgentServiceStatus";
+        var statusDot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6, VerticalAlignment = VerticalAlignment.Center };
+        var modeLabel = Text("", "Caption");modeLabel.Opacity = .65;
+        var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        status.Children.Add(statusDot);status.Children.Add(statusLabel);status.Children.Add(modeLabel);
+        var statusMessage = Live(() => _serviceSettingsMessage, "Caption");statusMessage.FontSize = 12;
+        Watch(() =>
+        {
+            var installed = AgentInstallation.IsInstalled;var running = installed && AgentInstallation.Running;
+            statusLabel.Text = running ? "Работает" : installed ? "Остановлена" : "Не установлена";
+            statusDot.Style = Style(running ? "ServiceRunningDot" : "ServiceIdleDot");
+            modeLabel.Text = installed ? AgentInstallation.AutomaticStart ? "· Авто" : "· Вручную" : "";
+            statusMessage.Visibility = _serviceSettingsMessage.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        });
         var autoAgent = SettingsToggle("Запускать службу с Windows", () => _pendingAgentStartup ?? (!Model.IsDemo && AgentInstallation.AutomaticStart), async value =>
         {
-            _pendingAgentStartup = value;_serviceSettingsMessage = "Подтвердите изменение в окне Windows…";_installingAgent = true;Model.Changed(null);
+            _pendingAgentStartup = value;_serviceSettingsMessage = "Ожидание подтверждения…";_installingAgent = true;Model.Changed(null);
             try
             {
-                if (!await AgentInstallation.ConfigureStartupAsync(value)) { _serviceSettingsMessage = "Изменение отменено: автозапуск агента сохранён.";Model.Notice(_serviceSettingsMessage); }
-                else _serviceSettingsMessage = value ? "Автозапуск агента включён." : "Автозапуск агента выключен. Текущее подключение продолжает работать.";
+                if (!await AgentInstallation.ConfigureStartupAsync(value)) { _serviceSettingsMessage = "Изменение отменено.";Model.Notice(_serviceSettingsMessage); }
+                else _serviceSettingsMessage = "";
             }
-            catch (Exception error) { _serviceSettingsMessage = "Не удалось изменить автозапуск: " + error.Message;Model.ReportOperationError(error); }
+            catch (Exception error) { _serviceSettingsMessage = "Не удалось изменить. Подробнее в диагностике.";Model.ReportOperationError(error); }
             finally { _pendingAgentStartup = null;_installingAgent = false;Model.Changed(null); }
         }, () => !Model.IsDemo && !_installingAgent && AgentInstallation.IsInstalled);
         var autoUi = SettingsToggle("Запускать интерфейс при входе в Windows", () => !Model.IsDemo && _interfaceStartup.Enabled, value =>
@@ -92,13 +105,14 @@ public sealed partial class MainWindow
             finally { _installingAgent = false;Model.Changed(null); }
         });
         Watch(() => { start.Visibility = AgentInstallation.IsInstalled && !AgentInstallation.Running ? Visibility.Visible : Visibility.Collapsed;start.IsEnabled = !_installingAgent && !Model.IsDemo; });
+        var statusControls = Stack(status, statusMessage, start, restart);statusControls.Spacing = 6;
         return SettingsSection("Запуск и фоновая работа",
             SettingRow("Запускать службу с Windows", "Автоматически запускать фоновый агент. При выключении текущее подключение сохраняется. Изменение требует прав администратора.", autoAgent, "\uE713", true),
             SettingRow("Запускать интерфейс при входе в Windows", "Только для вашей учётной записи, без прав администратора.", autoUi, "\uE7F4", true),
             trayRow,
             restoreRow,
             SettingRow("SOL Agent", "Системные права для mihomo и zapret2. Работает независимо от окна приложения.", install, "\uE713"),
-            SettingRow("Состояние службы", "Автоподключение управляется настройкой восстановления VPN.", Stack(status, start, restart), "\uE9D9", true));
+            SettingRow("Состояние службы", "Фоновый агент SOL", statusControls, "\uE9D9"));
     }
     private async Task RestoreStartupVpnAsync()
     {
