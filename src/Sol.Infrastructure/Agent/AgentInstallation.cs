@@ -19,8 +19,12 @@ public static class AgentInstallation
         get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.Status == ServiceControllerStatus.Running; }
     }
     public static async Task<bool> ConfigureStartupAsync(bool automatic)
-        => await ManageAsync("--startup-mode", automatic ? "auto" : "manual").ConfigureAwait(false);
-    public static Task<bool> StartAsync() => ManageAsync("--start");
+    {
+        if (!await ManageAsync("config", AgentProtocol.ServiceName, "start=", automatic ? "auto" : "demand").ConfigureAwait(false)) return false;
+        if (AutomaticStart != automatic) throw new InvalidOperationException("Windows не подтвердила изменение автозапуска агента.");
+        return true;
+    }
+    public static Task<bool> StartAsync() => ManageAsync("start", AgentProtocol.ServiceName);
     public static async Task<bool> WaitUntilReadyAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -37,13 +41,13 @@ public static class AgentInstallation
     }
     private static async Task<bool> ManageAsync(params string[] arguments)
     {
-        var info = new ProcessStartInfo(Executable) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+        var info = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe")) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         try
         {
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось открыть управление службой.");
             await process.WaitForExitAsync().ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new InvalidOperationException("Windows не применила настройку службы. Проверьте, что установлена свежая версия агента.");
+            if (process.ExitCode != 0) throw new InvalidOperationException($"Диспетчер служб Windows не выполнил команду (код {process.ExitCode}).");
             return true;
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223) { return false; }

@@ -8,6 +8,8 @@ namespace Sol.Visual;
 public sealed partial class MainWindow
 {
     private bool _installingAgent;
+    private bool? _pendingAgentStartup;
+    private string _serviceSettingsMessage = "";
     private readonly Sol.Infrastructure.Windows.InterfaceStartup _interfaceStartup;
     private FrameworkElement AgentSettings()
     {
@@ -39,16 +41,17 @@ public sealed partial class MainWindow
             restart.Visibility = AgentInstallation.IsInstalled && _foundation.Live?.UsesAgent != true ? Visibility.Visible : Visibility.Collapsed;
             restart.IsEnabled = idle;
         });
-        var status = Live(() => _foundation.Live?.UsesAgent == true ? AgentInstallation.Status : AgentInstallation.IsInstalled ? "Установлена · перезапустите SOL" : "Не установлена", "Caption");
-        var autoAgent = SettingsToggle("Запускать службу с Windows", () => !Model.IsDemo && AgentInstallation.AutomaticStart, async value =>
+        var status = Live(() => (_foundation.Live?.UsesAgent == true ? AgentInstallation.Status : AgentInstallation.IsInstalled ? "Установлена · перезапустите SOL" : "Не установлена") + (_serviceSettingsMessage.Length > 0 ? "\n" + _serviceSettingsMessage : ""), "Caption");
+        var autoAgent = SettingsToggle("Запускать службу с Windows", () => _pendingAgentStartup ?? (!Model.IsDemo && AgentInstallation.AutomaticStart), async value =>
         {
-            _installingAgent = true;Model.Changed(null);
+            _pendingAgentStartup = value;_serviceSettingsMessage = "Подтвердите изменение в окне Windows…";_installingAgent = true;Model.Changed(null);
             try
             {
-                if (!await AgentInstallation.ConfigureStartupAsync(value)) Model.Notice("Изменение автозапуска службы отменено.");
+                if (!await AgentInstallation.ConfigureStartupAsync(value)) { _serviceSettingsMessage = "Изменение отменено: автозапуск агента сохранён.";Model.Notice(_serviceSettingsMessage); }
+                else _serviceSettingsMessage = value ? "Автозапуск агента включён." : "Автозапуск агента выключен. Текущее подключение продолжает работать.";
             }
-            catch (Exception error) { Model.ReportOperationError(error); }
-            finally { _installingAgent = false;Model.Changed(null); }
+            catch (Exception error) { _serviceSettingsMessage = "Не удалось изменить автозапуск: " + error.Message;Model.ReportOperationError(error); }
+            finally { _pendingAgentStartup = null;_installingAgent = false;Model.Changed(null); }
         }, () => !Model.IsDemo && !_installingAgent && AgentInstallation.IsInstalled);
         var autoUi = SettingsToggle("Запускать интерфейс при входе в Windows", () => !Model.IsDemo && _interfaceStartup.Enabled, value =>
         {
@@ -90,7 +93,7 @@ public sealed partial class MainWindow
         });
         Watch(() => { start.Visibility = AgentInstallation.IsInstalled && !AgentInstallation.Running ? Visibility.Visible : Visibility.Collapsed;start.IsEnabled = !_installingAgent && !Model.IsDemo; });
         return SettingsSection("Запуск и фоновая работа",
-            SettingRow("Запускать службу с Windows", "Готовить сетевые компоненты до входа в систему. Изменение требует подтверждения Windows и не останавливает работающую службу.", autoAgent, "\uE713", true),
+            SettingRow("Запускать службу с Windows", "Автоматически запускать фоновый агент. При выключении текущее подключение сохраняется. Изменение требует прав администратора.", autoAgent, "\uE713", true),
             SettingRow("Запускать интерфейс при входе в Windows", "Только для вашей учётной записи, без прав администратора.", autoUi, "\uE7F4", true),
             trayRow,
             restoreRow,
