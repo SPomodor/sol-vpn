@@ -79,6 +79,8 @@ public sealed partial class MainWindow
             catch (Exception error) { Model.ReportOperationError(error); }
             finally { Model.Changed(null); }
         }, () => !Model.IsDemo && _interfaceStartup.Enabled && !Model.IsBusy);
+        var restoreRow = SettingRow("Восстанавливать VPN после перезагрузки", "При автозапуске SOL подключаться, если VPN был включён. Нужен автозапуск интерфейса; ручное отключение VPN отменяет восстановление.", restoreVpn, "\uE777", true);
+        Watch(() => restoreRow.Visibility = !Model.IsDemo && _interfaceStartup.Enabled ? Visibility.Visible : Visibility.Collapsed);
         var start = Button("Запустить службу", async () =>
         {
             _installingAgent = true;Model.Changed(null);
@@ -91,7 +93,7 @@ public sealed partial class MainWindow
             SettingRow("Запускать службу с Windows", "Готовить сетевые компоненты до входа в систему. Изменение требует подтверждения Windows и не останавливает работающую службу.", autoAgent, "\uE713", true),
             SettingRow("Запускать интерфейс при входе в Windows", "Только для вашей учётной записи, без прав администратора.", autoUi, "\uE7F4", true),
             trayRow,
-            SettingRow("Восстанавливать VPN после перезагрузки", "При автозапуске SOL подключаться, если VPN был включён. Нужен автозапуск интерфейса; ручное отключение VPN отменяет восстановление.", restoreVpn, "\uE777", true),
+            restoreRow,
             SettingRow("SOL Agent", "Системные права для mihomo и zapret2. Работает независимо от окна приложения.", install, "\uE713"),
             SettingRow("Состояние службы", "Автоподключение управляется настройкой восстановления VPN.", Stack(status, start, restart), "\uE9D9", true));
     }
