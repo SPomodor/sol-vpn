@@ -177,11 +177,10 @@ public sealed partial class MainWindow
         content.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var surface = new Border { Name = "ProxyMemberSurface", Tag = (groupId ?? "$root") + ":" + memberId, Child = content };
         Button? choose = null;
-        if (selectable || ChildGroup() is not null)
+        if (selectable)
         {
             choose = Button("", async () =>
             {
-                if (!selectable) { RevealProxyGroup(memberId);return; }
                 try
                 {
                     if (groupId is not null)
@@ -191,7 +190,6 @@ public sealed partial class MainWindow
                     else if (ChildGroup() is not null) await Model.ChooseProxyGroupAsync(memberId);
                     else if (Model.Profiles.FirstOrDefault(p => p.Id == memberId) is { } profile)
                     { Model.ChooseCommand.Execute(profile);await Model.ChooseCommand.Execution; }
-                    if (ChildGroup() is not null) RevealProxyGroup(memberId);
                 }
                 catch (Exception error) { Model.ReportOperationError(error); }
             });
