@@ -47,7 +47,7 @@ public static class AgentProtocol
         {
             if (info.Type == typeof(UserPreferences))
             {
-                foreach (var name in new[] { nameof(UserPreferences.StartInterfaceInTray), nameof(UserPreferences.RestoreVpnAfterRestart), nameof(UserPreferences.VpnWasConnected) })
+                foreach (var name in new[] { nameof(UserPreferences.StartInterfaceInTray), nameof(UserPreferences.RestoreVpnAfterRestart), nameof(UserPreferences.VpnWasConnected), nameof(UserPreferences.RestoreZapretAfterRestart), nameof(UserPreferences.ZapretWasRunning), nameof(UserPreferences.RestoreTelegramAfterRestart), nameof(UserPreferences.TelegramWasRunning), nameof(UserPreferences.SuspendTelegramRules) })
                 {
                     var uiOnly = info.Properties.FirstOrDefault(property => property.Name == name);
                     if (uiOnly is not null) info.Properties.Remove(uiOnly);

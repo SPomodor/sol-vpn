@@ -15,6 +15,8 @@ public sealed class PreferencesTests : IDisposable
         var initial = Store.Load();
         Assert.True(initial.Value.StartInterfaceInTray);Assert.True(initial.Value.RestoreVpnAfterRestart);
         Assert.False(initial.Value.VpnWasConnected);
+        Assert.True(initial.Value.RestoreTelegramAfterRestart);Assert.True(initial.Value.RestoreZapretAfterRestart);
+        Assert.False(initial.Value.TelegramWasRunning);Assert.False(initial.Value.ZapretWasRunning);Assert.False(initial.Value.SuspendTelegramRules);
         Store.Save(initial.Value with { StartInterfaceInTray = false, RestoreVpnAfterRestart = false }, initial.Revision);
         Assert.False(Store.Load().Value.StartInterfaceInTray);Assert.False(Store.Load().Value.RestoreVpnAfterRestart);
     }

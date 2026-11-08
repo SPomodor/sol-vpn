@@ -19,6 +19,11 @@ public sealed class AgentBoundaryTests
         Assert.False(payload.TryGetProperty("StartInterfaceInTray", out _));
         Assert.False(payload.TryGetProperty("RestoreVpnAfterRestart", out _));
         Assert.False(payload.TryGetProperty("VpnWasConnected", out _));
+        Assert.False(payload.TryGetProperty("RestoreTelegramAfterRestart", out _));
+        Assert.False(payload.TryGetProperty("RestoreZapretAfterRestart", out _));
+        Assert.False(payload.TryGetProperty("TelegramWasRunning", out _));
+        Assert.False(payload.TryGetProperty("ZapretWasRunning", out _));
+        Assert.False(payload.TryGetProperty("SuspendTelegramRules", out _));
     }
     [Fact]
     public async Task FramesRoundtripAndRejectOversizedLengthBeforeAllocating()

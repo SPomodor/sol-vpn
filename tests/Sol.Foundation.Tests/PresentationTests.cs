@@ -8,7 +8,7 @@ using Sol.Presentation;
 
 namespace Sol.Foundation.Tests;
 
-public sealed class PresentationTests : IDisposable
+public sealed partial class PresentationTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "SOL.Presentation.Tests", Guid.NewGuid().ToString("N"));
     private sealed class Source : ISubscriptionSource

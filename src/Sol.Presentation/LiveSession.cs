@@ -28,6 +28,8 @@ public sealed partial class ShellViewModel
     public bool IsReady => _demo || _catalog is not null;
     public Func<string, Task<bool>>? RequestElevation { get; set; }
     public Action<bool>? RememberVpnState { get; set; }
+    public Action<bool>? RememberZapretState { get; set; }
+    public Action<bool>? RememberTelegramState { get; set; }
     public Command RefreshSubscriptionCommand { get; private set; } = new(_ => { }, () => false);
 
     public void AttachLive(ProfileCatalog catalog, RuleBook rules, IConnectionService connection,
@@ -38,7 +40,7 @@ public sealed partial class ShellViewModel
         Sol.Core.Zapret.IZapretService? zapret = null)
     {
         _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
-        if (preferences is not null) { _mergeSubscriptions = preferences().MergeSubscriptions;_selectedSubscriptionId = preferences().SelectedSubscriptionId; }
+        if (preferences is not null) { _mergeSubscriptions = preferences().MergeSubscriptions;_selectedSubscriptionId = preferences().SelectedSubscriptionId;_suspendTelegramRules = preferences().SuspendTelegramRules; }
         _startBackground = startBackground;
         _geo = geo;_domains = domains;
         var activeSource = catalog.State.ActiveSubscriptionId();
@@ -176,7 +178,10 @@ public sealed partial class ShellViewModel
         AutoStatus = "Подбор не запущен";AutoBestLabel = "";ZapretProbeResult = "Проверки не запускались";
         TelegramChatResult = TelegramMediaResult = "Проверка не запускалась";
         if (zapret is not null && preferences is not null && savePreferences is not null) AttachZapret(zapret, preferences, savePreferences);
-        SyncCatalog();ReconcileImportedRules();SyncRules();Changed(null);
+        SyncCatalog();ReconcileImportedRules();SyncRules();
+        if (connection.Snapshot.Phase != ConnectionPhase.Disconnected) SyncConnection(connection.Snapshot);
+        if (_telegramRulesPaused && Connected) RequestRulesApply();
+        Changed(null);
     }
 
     public void SetStartupError(string message) { VpnHasError = true;Message = message;Status = "Требуется восстановление данных";Changed(null); }
@@ -234,7 +239,7 @@ public sealed partial class ShellViewModel
         var scope = SubscriptionPolicyScope.Create(catalog.State, _ruleBook!.State.Rules, MergeSubscriptions, source);
         if (!scope.Profiles.Any(p => p.Id == selected)) selected = scope.Profiles.FirstOrDefault()?.Id ?? throw new InvalidOperationException("В выбранном источнике нет серверов.");
         return new(scope.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
-            ZapretEnabled, scope.Rules, _ruleBook.State.DomainSets, scope.Groups, primary, scope.Providers);
+            ZapretEnabled, EffectiveRules(scope.Rules), _ruleBook.State.DomainSets, scope.Groups, primary, scope.Providers);
     }
     private async Task SelectVisibleSourceAsync()
     {
@@ -262,7 +267,7 @@ public sealed partial class ShellViewModel
     {
         if (_ruleBook is null) return;
         _zapretRuleTargets.Clear();_defaultTargetUsesZapret = false;
-        foreach (var rule in _ruleBook.State.Rules.Where(r => r.Enabled && r.CombinesZapret))
+        foreach (var rule in EffectiveRules(_ruleBook.State.Rules).Where(r => r.Enabled && r.CombinesZapret))
         {
             if (rule.Action == RouteAction.Group && rule.TargetId is { } target) _zapretRuleTargets.Add(target);
             else if (rule.Action is RouteAction.Proxy or RouteAction.Auto) _defaultTargetUsesZapret = true;
@@ -273,6 +278,7 @@ public sealed partial class ShellViewModel
             Direction = (rule.Action == RouteAction.Group ? TargetName(rule.TargetId!) : ActionText(rule.Action)) + (rule.CombinesZapret ? " / ZAPRET" : ""),
             Badge = rule.Kind switch { RouteKind.Domain => "DOMAIN", RouteKind.FullDomain => "FULL", RouteKind.Keyword => "KEYWORD", RouteKind.Ip => "IP", RouteKind.Geosite => "GEOSITE", RouteKind.Geoip => "GEOIP", RouteKind.Process => "PROCESS", RouteKind.Native => rule.Value.Split(',')[0], _ => "НАБОР" },
             Enabled = rule.Enabled,
+            TemporarilyDisabled = TelegramRulePaused(rule),
             UseZapret = rule.CombinesZapret,
             Toggle = new Command(_ => SafeRuleChange(() => _ruleBook.Toggle(rule.Id))),
             Delete = new Command(_ => SafeRuleChange(() => _ruleBook.Delete(rule.Id))),

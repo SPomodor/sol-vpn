@@ -224,6 +224,13 @@ public sealed partial class MainWindow
         });
         return Page("Telegram", "Локальный MTProto → WebSocket-прокси",
             Panel(Row(Stack(Text("Telegram-прокси", "SectionTitle"), Live(() => Model.TelegramProxyStatus, "Caption")), Toggle("Telegram-прокси", () => Model.TelegramProxyRunning, Model.ToggleTelegramCommand))),
+            SettingsSection("Маршрутизация",
+                SettingRow("Приостанавливать правила Telegram", "Пока работает мост, временно выключать правила с telegram в названии или условии, без учёта регистра.",
+                    SettingsToggle("Приостанавливать правила Telegram", () => Model.SuspendTelegramRules, value =>
+                    {
+                        try { _foundation.Model.SavePreferences(_foundation.Model.Preferences with { SuspendTelegramRules = value });Model.SuspendTelegramRules = value; }
+                        catch (Exception error) { Model.ReportOperationError(error);Model.Changed(null); }
+                    }), "\uE8AB", true)),
             Panel(Stack(Live(() => "Адрес: " + Model.TelegramProxyEndpoint),
                 Row(TelegramPortInput(), Command("Применить порт", Model.ApplyTelegramPortCommand)), Row(secret, reveal),
                 Actions(Command("Открыть в Telegram", Model.OpenTelegramCommand, accent: true), Command("Копировать ссылку", Model.CopyTelegramCommand)))),

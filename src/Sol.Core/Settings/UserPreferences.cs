@@ -15,6 +15,11 @@ public sealed record UserPreferences
     public bool StartInterfaceInTray { get; init; } = true;
     public bool RestoreVpnAfterRestart { get; init; } = true;
     public bool VpnWasConnected { get; init; }
+    public bool RestoreZapretAfterRestart { get; init; } = true;
+    public bool ZapretWasRunning { get; init; }
+    public bool RestoreTelegramAfterRestart { get; init; } = true;
+    public bool TelegramWasRunning { get; init; }
+    public bool SuspendTelegramRules { get; init; }
     public bool AllowLiveConfiguration { get; init; } = true;
     public bool WarnProxyConflict { get; init; } = true;
     public bool AutoPreferVpn { get; init; } = true;

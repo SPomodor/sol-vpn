@@ -37,11 +37,12 @@ public sealed partial class ShellViewModel
         }, ReportError);
         ZapretCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
-            if (service.Snapshot.Running) await service.StopAsync();
+            if (service.Snapshot.Running) { try { RememberZapretState?.Invoke(false); } finally { await service.StopAsync(); } }
             else
             {
                 if (RequestElevation is not null && await RequestElevation("zapret")) return;
                 await service.StartAsync(BuildZapretRequest(), _lifetime.Token);
+                RememberZapretState?.Invoke(true);
             }
         }), ReportError, () => !IsBusy && !IsAutoRunning && (service.Snapshot.Running || Presets.Count > 0));
         FavoriteZapretCommand = Command.FromAsync(value =>
@@ -68,7 +69,7 @@ public sealed partial class ShellViewModel
         LoadFlowsealCatalogCommand = CatalogCommand("flowseal");LoadAsterlikeCatalogCommand = CatalogCommand("asterlike");LoadNoobCatalogCommand = CatalogCommand("noob");
         ClearZapretCatalogCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
-            save(preferences() with { AutoUpdateFlowsealCatalog = false, AutoUpdateAsterlikeCatalog = false, AutoUpdateNoobCatalog = false, ZapretFavorites = "", ZapretPresetId = "none" });
+            save(preferences() with { AutoUpdateFlowsealCatalog = false, AutoUpdateAsterlikeCatalog = false, AutoUpdateNoobCatalog = false, ZapretFavorites = "", ZapretPresetId = "none", ZapretWasRunning = false });
             _syncZapret = true;
             try { AutoUpdateFlowsealCatalog = AutoUpdateAsterlikeCatalog = AutoUpdateNoobCatalog = false; }
             finally { _syncZapret = false; }
@@ -133,6 +134,7 @@ public sealed partial class ShellViewModel
         PropertyChanged += changed;_liveCleanup.Add(() => PropertyChanged -= changed);
         void RulesChanged() => Dispatch(RequestZapretRefresh);
         _ruleBook!.Changed += RulesChanged;_liveCleanup.Add(() => _ruleBook.Changed -= RulesChanged);
+        if (service.Snapshot.Running) RememberZapretState?.Invoke(true);
         StateChanged(service.Snapshot);
         CatalogSourceProgress = null;
         ZapretSettingsStatus = "Параметры сохранены на устройстве";
@@ -159,7 +161,7 @@ public sealed partial class ShellViewModel
         var state = _catalog!.State;
         var source = state.ActiveSubscriptionId() ?? "";
         var rules = SubscriptionPolicyScope.Create(state, _ruleBook!.State.Rules, MergeSubscriptions, source).Rules;
-        return new(new(SelectedZapretPreset.Id, ZapretQuic, ZapretVoice, ZapretGlobal, AutoPreferVpn: AutoPreferVpn), _stableVpnConnected, rules, _ruleBook.State.DomainSets);
+        return new(new(SelectedZapretPreset.Id, ZapretQuic, ZapretVoice, ZapretGlobal, AutoPreferVpn: AutoPreferVpn), _stableVpnConnected, EffectiveRules(rules), _ruleBook.State.DomainSets);
     }
     private void RequestZapretRefresh() { _zapretRevision++;if (ZapretEnabled && !IsAutoRunning) _refreshZapret?.Execute(null); }
     private void RefreshPresets(string? selected = null)

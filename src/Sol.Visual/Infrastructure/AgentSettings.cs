@@ -97,6 +97,19 @@ public sealed partial class MainWindow
         }, () => !Model.IsDemo && _interfaceStartup.Enabled && !Model.IsBusy);
         var restoreRow = SettingRow("Восстанавливать VPN после перезагрузки", "При автозапуске SOL подключаться, если VPN был включён. Нужен автозапуск интерфейса; ручное отключение VPN отменяет восстановление.", restoreVpn, "\uE777", true);
         Watch(() => restoreRow.Visibility = !Model.IsDemo && _interfaceStartup.Enabled ? Visibility.Visible : Visibility.Collapsed);
+        FrameworkElement RestoreComponent(string title, Func<bool> read, Action<bool> save)
+        {
+            var toggle = SettingsToggle(title, read, value =>
+            {
+                try { save(value); } catch (Exception error) { Model.ReportOperationError(error); } finally { Model.Changed(null); }
+            }, () => !Model.IsDemo && _interfaceStartup.Enabled && !Model.IsBusy);
+            var row = SettingRow(title, "При автозапуске SOL восстановить, если был включён.", toggle, "\uE777", true);
+            Watch(() => row.Visibility = !Model.IsDemo && _interfaceStartup.Enabled ? Visibility.Visible : Visibility.Collapsed);return row;
+        }
+        var restoreZapret = RestoreComponent("Восстанавливать обход DPI", () => _foundation.Model.Preferences.RestoreZapretAfterRestart,
+            value => _foundation.Model.SavePreferences(_foundation.Model.Preferences with { RestoreZapretAfterRestart = value, ZapretWasRunning = Model.ZapretEnabled }));
+        var restoreTelegram = RestoreComponent("Восстанавливать Telegram-прокси", () => _foundation.Model.Preferences.RestoreTelegramAfterRestart,
+            value => _foundation.Model.SavePreferences(_foundation.Model.Preferences with { RestoreTelegramAfterRestart = value, TelegramWasRunning = Model.TelegramProxyRunning }));
         var start = Button("Запустить службу", async () =>
         {
             _installingAgent = true;Model.Changed(null);
@@ -111,24 +124,38 @@ public sealed partial class MainWindow
             SettingRow("Запускать интерфейс при входе в Windows", "Только для вашей учётной записи, без прав администратора.", autoUi, "\uE7F4", true),
             trayRow,
             restoreRow,
+            restoreZapret,
+            restoreTelegram,
             SettingRow("SOL Agent", "Системные права для mihomo и zapret2. Работает независимо от окна приложения.", install, "\uE713"),
             SettingRow("Состояние службы", "Фоновый агент SOL", statusControls, "\uE9D9"));
     }
-    private async Task RestoreStartupVpnAsync()
+    private async Task RestoreStartupComponentsAsync()
     {
         var preferences = _foundation.Model.Preferences;
-        if (!preferences.RestoreVpnAfterRestart || !preferences.VpnWasConnected || Model.Connected || _foundation.Live is null) return;
+        if (_foundation.Live is null || !(preferences.RestoreVpnAfterRestart && preferences.VpnWasConnected || preferences.RestoreZapretAfterRestart && preferences.ZapretWasRunning || preferences.RestoreTelegramAfterRestart && preferences.TelegramWasRunning)) return;
         try
         {
             if (_foundation.Live.UsesAgent)
             {
-                if (!await AgentInstallation.WaitUntilReadyAsync()) { Model.Notice("VPN не восстановлен: служба SOL не готова к подключению.");return; }
+                if (!await AgentInstallation.WaitUntilReadyAsync()) { Model.Notice("Компоненты SOL не восстановлены: служба ещё не готова.");return; }
             }
-            else if (Model.IsTun && !Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated())
-            { Model.Notice("Для автоматического восстановления TUN установите службу SOL Agent.");return; }
+            if (_exiting) return;
+            var privileged = _foundation.Live.UsesAgent || Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated();
+            async Task Restore(Func<Task> action) { try { await action(); } catch (Exception error) { Model.ReportOperationError(error); } }
             var latest = _foundation.Model.Preferences;
-            if (_exiting || Model.Connected || !latest.RestoreVpnAfterRestart || !latest.VpnWasConnected) return;
-            await Model.RestoreVpnAsync();
+            if (latest.RestoreTelegramAfterRestart && latest.TelegramWasRunning) await Restore(Model.RestoreTelegramAsync);
+            latest = _foundation.Model.Preferences;
+            if (latest.RestoreZapretAfterRestart && latest.ZapretWasRunning)
+            {
+                if (privileged) await Restore(Model.RestoreZapretAsync);
+                else Model.Notice("Для автоматического восстановления обхода DPI установите службу SOL Agent.");
+            }
+            latest = _foundation.Model.Preferences;
+            if (!_exiting && latest.RestoreVpnAfterRestart && latest.VpnWasConnected && !Model.Connected)
+            {
+                if (!Model.IsTun || privileged) await Restore(Model.RestoreVpnAsync);
+                else Model.Notice("Для автоматического восстановления TUN установите службу SOL Agent.");
+            }
         }
         catch (Exception error) { Model.ReportOperationError(error); }
     }

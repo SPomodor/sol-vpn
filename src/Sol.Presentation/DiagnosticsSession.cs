@@ -95,6 +95,7 @@ public sealed partial class ShellViewModel
         foreach (var row in ZapretProbeRows) Line(row.Domain, $"TLS 1.2 {row.Tls12}; TLS 1.3 {row.Tls13}; HTTPS {row.Https}");
 
         Section("Telegram");
+        Line("Приостановка правил Telegram", SuspendTelegramRules && TelegramProxyRunning ? "активна" : SuspendTelegramRules ? "ожидает запуска моста" : "выключена");
         Line("Состояние", TelegramProxyStatus);Line("Адрес", TelegramProxyEndpoint);
         if (_telegramService is { } telegram) { secrets.Add(telegram.SecretHex);Line("Ошибка запуска", telegram.StartError); }
         secrets.Add(TelegramProxySecret);

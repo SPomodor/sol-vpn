@@ -37,7 +37,7 @@ public sealed partial class RulesListView : ContentControl, IDisposable
     private UIElement RuleItem(RuleRow rule)
     {
         var badgeText = rule.Badge;
-        var direction = rule.Direction;
+        var direction = rule.Direction + (rule.TemporarilyDisabled ? " · приостановлено Telegram" : "");
         var badgeLabel = Text(badgeText);badgeLabel.FontSize = 11;badgeLabel.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         var badge = new Border { Child = badgeLabel, Style = Style("RuleBadge"), VerticalAlignment = VerticalAlignment.Center };
         var title = Text(rule.Name);title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;title.TextWrapping = TextWrapping.NoWrap;title.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -52,12 +52,13 @@ public sealed partial class RulesListView : ContentControl, IDisposable
         var label = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
         label.ColumnDefinitions.Add(new() { Width = GridLength.Auto });label.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         label.Children.Add(badge);label.Children.Add(titleAndAction);Grid.SetColumn(titleAndAction, 1);ToolTipService.SetToolTip(label, rule.MatchSummary + "\n" + rule.Source);
-        var enabled = new ToggleSwitch { IsOn = rule.Enabled, OnContent = "", OffContent = "", Width = 40, MinWidth = 40, VerticalAlignment = VerticalAlignment.Center };
+        var enabled = new ToggleSwitch { IsOn = rule.EffectiveEnabled, OnContent = "", OffContent = "", Width = 40, MinWidth = 40, VerticalAlignment = VerticalAlignment.Center };
+        if (rule.TemporarilyDisabled) ToolTipService.SetToolTip(enabled, "Временно отключено, пока работает Telegram-прокси.");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(enabled, "Применять правило " + rule.Name);
         var syncingEnabled = false;
         enabled.Toggled += (_, _) =>
         {
-            if (syncingEnabled || enabled.IsOn == rule.Enabled) return;
+            if (syncingEnabled || rule.TemporarilyDisabled || enabled.IsOn == rule.EffectiveEnabled) return;
             if (rule.Toggle.CanExecute(null) && !_preview) rule.Toggle.Execute(null);
             else { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; }
         };
@@ -98,8 +99,8 @@ public sealed partial class RulesListView : ContentControl, IDisposable
             // The list survives container moves/recycling, so it owns capture for the entire gesture.
             if (!_list.CapturePointer(e.Pointer)) CancelRuleDrag();e.Handled = true;
         };
-        Observe(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
-        Observe(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.Enabled;syncingEnabled = false; });
+        Observe(shell, Model, () => { enabled.IsEnabled = Model.CanEditRules && !_preview && !rule.TemporarilyDisabled;edit.IsEnabled = rule.CanEdit && Model.CanEditRules;delete.IsEnabled = rule.CanDelete && Model.CanEditRules && !_preview;grip.IsEnabled = rule.CanReorder && Model.CanEditRules; });
+        Observe(shell, rule, () => { syncingEnabled = true;enabled.IsOn = rule.EffectiveEnabled;syncingEnabled = false; });
         return host;
     }
     private void Observe(FrameworkElement element, System.ComponentModel.INotifyPropertyChanged source, Action update)

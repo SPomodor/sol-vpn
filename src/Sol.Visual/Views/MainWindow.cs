@@ -39,6 +39,17 @@ public sealed partial class MainWindow : Window
         _interfaceStartup = new(isolatedCapture is null ? null : Path.Combine(_foundation.DataDirectory, "startup"));
         Model = new ShellViewModel(demo);
         var preferences = _foundation.Model.Preferences;
+        Model.SuspendTelegramRules = preferences.SuspendTelegramRules;
+        Model.RememberZapretState = running =>
+        {
+            var current = _foundation.Model.Preferences;
+            if (current.ZapretWasRunning != running) _foundation.Model.SavePreferences(current with { ZapretWasRunning = running });
+        };
+        Model.RememberTelegramState = running =>
+        {
+            var current = _foundation.Model.Preferences;
+            if (current.TelegramWasRunning != running) _foundation.Model.SavePreferences(current with { TelegramWasRunning = running });
+        };
         Model.RememberVpnState = connected =>
         {
             var current = _foundation.Model.Preferences;
@@ -142,7 +153,9 @@ public sealed partial class MainWindow : Window
             if (!preview && !demo)
             {
                 if (Model.Connected) Model.RememberVpnState?.Invoke(true);
-                if (args.Contains("--startup")) await RestoreStartupVpnAsync();
+                if (Model.ZapretEnabled) Model.RememberZapretState?.Invoke(true);
+                if (Model.TelegramProxyRunning) Model.RememberTelegramState?.Invoke(true);
+                if (args.Contains("--startup")) await RestoreStartupComponentsAsync();
             }
             if (!preview && !demo) await ResumeElevatedActionAsync(args);
             var dialogName=args.FirstOrDefault(arg=>arg.StartsWith("--dialog="))?[9..];

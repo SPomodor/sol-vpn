@@ -5,6 +5,7 @@ namespace Sol.Presentation;
 
 public sealed partial class ShellViewModel
 {
+    private Action? _startTelegram;
     private void AttachTelegram(ITelegramProxy telegram, Func<UserPreferences> preferences, Action<UserPreferences> save,
         Func<string, Task>? openUri, Action<string>? copyText)
     {
@@ -27,11 +28,12 @@ public sealed partial class ShellViewModel
             if (!telegram.Start()) throw new InvalidOperationException(telegram.StartError ?? "Не удалось запустить Telegram-прокси.");
             try { save(preferences() with { TelegramPort = telegram.Port }); }
             catch { telegram.Stop();throw; }
-            SyncTelegram();
+            RememberTelegramState?.Invoke(true);SyncTelegram();
         }
+        _startTelegram = EnsureStarted;
         ToggleTelegramCommand = Command.FromAsync(_ =>
         {
-            if (telegram.IsRunning) telegram.Stop();
+            if (telegram.IsRunning) { try { RememberTelegramState?.Invoke(false); } finally { telegram.Stop(); } }
             else EnsureStarted();
             SyncTelegram();return Task.CompletedTask;
         }, ReportError);
@@ -75,6 +77,8 @@ public sealed partial class ShellViewModel
     {
         if (_telegramService is null) return;
         TelegramProxyRunning = _telegramService.IsRunning;
+        if (TelegramProxyRunning) RememberTelegramState?.Invoke(true);
+        RefreshTelegramRulePolicy();
         TelegramPortInput = _telegramService.Port.ToString();
         TelegramProxySecret = "dd" + _telegramService.SecretHex;
         ToggleTelegramCommand.Refresh();CheckTelegramChatCommand.Refresh();CheckTelegramMediaCommand.Refresh();
