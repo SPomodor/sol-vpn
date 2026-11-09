@@ -7,6 +7,16 @@ using Sol.Core.Settings;
 using Sol.Infrastructure.Agent;
 using Sol.Infrastructure.Windows;
 
+if (args.Contains("--inspect-user-data"))
+{
+    var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");
+    var preferences = new Sol.Infrastructure.Settings.ProtectedPreferencesStore(directory).Load();
+    var profiles = new Sol.Infrastructure.Profiles.ProtectedProfileCatalogStore(directory).Load();
+    var routing = new Sol.Infrastructure.Profiles.ProtectedRoutingStore(directory).Load();
+    Console.WriteLine($"Read-only user storage: preferences loaded; subscriptions={profiles.Value.Subscriptions.Length}; profiles={profiles.Value.Profiles.Length}; rules={routing.Value.Rules.Length}");
+    return;
+}
+
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 var token = deadline.Token;
 var client = new AgentClient();

@@ -36,7 +36,8 @@ public sealed class FoundationViewModel : INotifyPropertyChanged, IDisposable
         try { _snapshot = store.Load();IsFirstRun = _snapshot.Revision == Guid.Empty; CanSave = true; }
         catch (Exception error) when (IsStorageError(error))
         {
-            StorageStatus = "Настройки не прочитаны. Сохранение заблокировано, исходный файл не изменён.";
+            StorageStatus = "Настройки не прочитаны. Сохранение заблокировано, исходный файл не изменён. " +
+                DiagnosticRedactor.Sanitize(error.Message, []);
         }
     }
 

@@ -184,7 +184,7 @@ public sealed partial class ShellViewModel
         Changed(null);
     }
 
-    public void SetStartupError(string message) { VpnHasError = true;Message = message;Status = "Требуется восстановление данных";Changed(null); }
+    public void SetStartupError(string message) { VpnHasError = true;Notice(message);Status = "Не удалось загрузить данные SOL";Changed(null); }
     private async Task ImportLiveAsync(string input, string name, string? id)
     {
         if (_catalog is null) throw new InvalidOperationException("Каталог не загружен.");

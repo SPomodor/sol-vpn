@@ -25,6 +25,10 @@ public sealed record UserPreferences
     public bool AutoPreferVpn { get; init; } = true;
     public bool AutoRefreshSubscriptions { get; init; } = true;
     public int SubscriptionRefreshMinutes { get; init; } = 720;
+    // Accept the retired field in protected v1 documents without restoring merging.
+    [System.Text.Json.Serialization.JsonPropertyName("MergeSubscriptions")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyMergeSubscriptions { get => false; init { } }
     public string SelectedSubscriptionId { get; init; } = "";
     public int TelegramPort { get; init; } = 1443;
     public string TelegramSecret { get; init; } = "";

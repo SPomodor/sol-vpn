@@ -9,6 +9,29 @@ public sealed class PreferencesTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "Sol.Foundation.Tests", Guid.NewGuid().ToString("N"));
     private ProtectedPreferencesStore Store => new(_directory);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RetiredMergePreferenceLoadsWithoutChangingExistingFile(bool merge)
+    {
+        var saved = Store.Save(new() { SelectedSubscriptionId = "kept-source", TelegramPort = 2443 }, Guid.Empty);
+        var path = Path.Combine(_directory, "preferences.dat");
+        var entropy = "SOL.preferences.v1"u8.ToArray();
+        var plaintext = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(plaintext)!;
+        json["Snapshot"]!["Value"]!["MergeSubscriptions"] = merge;
+        CryptographicOperations.ZeroMemory(plaintext);
+        var legacy = ProtectedData.Protect(Encoding.UTF8.GetBytes(json.ToJsonString()), entropy, DataProtectionScope.CurrentUser);
+        File.WriteAllBytes(path, legacy);
+        var loaded = Store.Load();
+        Assert.Equal(saved, loaded);Assert.Equal(legacy, File.ReadAllBytes(path));
+        Assert.False(loaded.Value.LegacyMergeSubscriptions);
+        Store.Save(loaded.Value, loaded.Revision);
+        plaintext = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+        try { Assert.DoesNotContain("MergeSubscriptions", Encoding.UTF8.GetString(plaintext)); }
+        finally { CryptographicOperations.ZeroMemory(plaintext); }
+    }
+
     [Fact]
     public void StartupDefaultsAreOnButExplicitOptOutSurvivesReload()
     {

@@ -33,7 +33,7 @@ internal sealed class FoundationRuntime : IDisposable
                 Model.PreferencesSaved += Live.RequestPreferencesSync;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or ArgumentException)
-            { StartupError = "Данные SOL не прочитаны. Исходные файлы сохранены; восстановите их перед подключением."; }
+            { StartupError = "Данные SOL не прочитаны. Исходные файлы сохранены. " + Sol.Core.Diagnostics.DiagnosticRedactor.Sanitize(error.Message, []); }
         }
         else if (!demo) StartupError = Model.StorageStatus;
     }

@@ -10,6 +10,15 @@ namespace Sol.Foundation.Tests;
 
 public sealed partial class PresentationTests : IDisposable
 {
+    [Fact]
+    public void StartupFailureIsRecordedInDiagnosticsBeforeServicesAttach()
+    {
+        using var model = new ShellViewModel(false);
+        model.SetStartupError("Настройки не прочитаны: несовместимое поле.");
+        Assert.Contains(model.Events, line => line.Contains("несовместимое поле"));
+        Assert.True(model.VpnHasError);Assert.False(model.IsReady);
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "SOL.Presentation.Tests", Guid.NewGuid().ToString("N"));
     private sealed class Source : ISubscriptionSource
     {
