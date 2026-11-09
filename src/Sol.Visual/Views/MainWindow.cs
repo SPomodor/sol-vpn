@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     {
         _preview = false;
         Title = "SOL";
+        AppBrand.Apply(this);
         SystemBackdrop = new MicaBackdrop();
         AppWindow.Resize(new SizeInt32(1160, 840));
         var startupArgs = Environment.GetCommandLineArgs();
@@ -93,7 +94,10 @@ public sealed partial class MainWindow : Window
         _navigation.OpenPaneLength = 232;
         _navigation.CompactModeThresholdWidth = 640;
         _navigation.ExpandedModeThresholdWidth = 960;
-        _navigation.PaneHeader = new TextBlock { Text = "SOL", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new(16, 8, 0, 16) };
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new(16, 8, 0, 16) };
+        brand.Children.Add(AppBrand.Mark(30));
+        brand.Children.Add(new TextBlock { Text = "SOL", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        _navigation.PaneHeader = brand;
         AddNavigation("home", "Подключение", "\uE83D");
         AddNavigation("servers", "Серверы", "\uE968");
         AddNavigation("rules", "Правила", "\uE8AB");

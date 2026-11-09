@@ -16,9 +16,11 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Window window, Action show, Action exit, Func<string[]> states)
     {
         _window = WinRT.Interop.WindowNative.GetWindowHandle(window);_show = show;_exit = exit;_states = states;_procedure = HandleMessage;
-        _data = new NotifyIconData { Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = _window, Id = 1, Flags = 1 | 2 | 4, CallbackMessage = Callback, Icon = LoadIcon(0, (nint)32518), Tip = "SOL · Открыть приложение", Info = "", InfoTitle = "" };
-        if (!SetWindowSubclass(_window, _procedure, 42, 0)) throw new InvalidOperationException("Не удалось подключить системный трей.");
-        if (!Shell_NotifyIcon(0, ref _data)) { RemoveWindowSubclass(_window, _procedure, 42);throw new InvalidOperationException("Не удалось создать значок в трее."); }
+        _data = new NotifyIconData { Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = _window, Id = 1, Flags = 1 | 2 | 4, CallbackMessage = Callback,
+            Icon = LoadImage(0, AppBrand.IconPath, 1, GetSystemMetrics(49), GetSystemMetrics(50), 0x10), Tip = "SOL · Открыть приложение", Info = "", InfoTitle = "" };
+        if (_data.Icon == 0) throw new InvalidOperationException("Не удалось загрузить значок SOL.");
+        if (!SetWindowSubclass(_window, _procedure, 42, 0)) { DestroyIcon(_data.Icon);throw new InvalidOperationException("Не удалось подключить системный трей."); }
+        if (!Shell_NotifyIcon(0, ref _data)) { RemoveWindowSubclass(_window, _procedure, 42);DestroyIcon(_data.Icon);throw new InvalidOperationException("Не удалось создать значок в трее."); }
     }
     private nint HandleMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
@@ -45,7 +47,7 @@ internal sealed class TrayIcon : IDisposable
     }
     public void Dispose()
     {
-        if (_disposed) return;_disposed = true;Shell_NotifyIcon(2, ref _data);RemoveWindowSubclass(_window, _procedure, 42);
+        if (_disposed) return;_disposed = true;Shell_NotifyIcon(2, ref _data);RemoveWindowSubclass(_window, _procedure, 42);DestroyIcon(_data.Icon);
     }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NotifyIconData
@@ -64,7 +66,9 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("comctl32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
     [DllImport("comctl32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadIcon(nint instance, nint name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint instance, string name, uint type, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")] private static extern nint CreatePopupMenu();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool AppendMenu(nint menu, uint flags, nuint id, string text);
     [DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint hwnd, nint parameters);

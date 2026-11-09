@@ -15,6 +15,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Visual project publish failed.' }
 foreach ($name in @('Sol.Visual.exe','Sol.Visual.dll','Sol.Visual.pri')) {
     if (!(Test-Path -LiteralPath (Join-Path $destination $name))) { throw "Missing visual output: $name" }
 }
+foreach ($name in @('sol.ico', 'sol.png')) {
+    if (!(Test-Path -LiteralPath (Join-Path $destination "Assets\$name"))) { throw "Missing application icon: $name" }
+}
 foreach ($name in @('Sol.Agent.exe','xray.exe','winws2.exe','mihomo.exe','wintun.dll','SQLitePCLRaw.core.dll')) {
     if (Test-Path -LiteralPath (Join-Path $destination $name)) { throw "Backend component found in visual distribution: $name" }
 }

@@ -36,9 +36,8 @@ public sealed partial class MainWindow
     }
     private FrameworkElement Home()
     {
-        var shield = new FontIcon { Glyph = "\uE83D", FontSize = 30 };
-        var shieldSurface = new Border { Child = shield, Width = 54, Height = 54, Style = Style("ShieldSurface") };
-        Watch(() => shield.Style = Style(Model.Connected ? "SuccessIcon" : Model.VpnHasError ? "ErrorIcon" : "NeutralIcon"));
+        var shield = AppBrand.Mark(54);
+        var shieldSurface = new Border { Child = shield, Width = 54, Height = 54 };
         var state = Live(() => Model.Profiles.Count == 0 ? "Добавьте первый сервер" : Model.VpnStateTitle, "StatusTitle");
         var ring = new ProgressRing { Width = 20, Height = 20 };
         shieldSurface.Child = null;

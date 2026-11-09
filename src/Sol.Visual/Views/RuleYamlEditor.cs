@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         private bool _closed, _syncQueued, _allowClose, _closingPrompt;
         public RuleYamlEditorWindow(MainWindow owner)
         {
-            _owner = owner;Title = "SOL · YAML-редактор правил";AppWindow.Resize(new SizeInt32(960, 800));
+            _owner = owner;Title = "SOL · YAML-редактор правил";AppBrand.Apply(this);AppWindow.Resize(new SizeInt32(960, 800));
             _baseline = Model.ExportRulesYaml();
             _baselineRevision = Model.RulesRevision;_baselineSource = Model.SelectedSubscriptionId;
             Editor = new TextBox
