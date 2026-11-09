@@ -72,9 +72,11 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
             if (subscriptionId is null && rule.Action == RouteAction.Proxy && names.ByName.ContainsKey("PROXY")) action = "SOL-DEFAULT-PROXY";
             if (rule.UseZapret) action += "+ZAPRET";
             var value = (rule.Kind == RouteKind.Native ? rule.Value : $"{kind},{rule.Value}") + "," + action + (rule.NoResolve ? ",no-resolve" : "");
-            // YAML quoting must round-trip colons, quotes, hashes and process names.
-            var quoted = System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-            result.Append("  ").Append(rule.Enabled ? "- " : "# - ").Append(quoted).Append('\n');
+            // Rules start with TYPE, so only mapping/comment markers and YAML line breaks need quoting.
+            var scalar = Regex.IsMatch(value, @":(?:\s|$)|\s#|[\r\n\u0085\u2028\u2029]")
+                ? System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+                : value;
+            result.Append("  ").Append(rule.Enabled ? "- " : "# - ").Append(scalar).Append('\n');
         }
         return result.ToString();
     }

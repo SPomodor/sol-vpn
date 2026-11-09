@@ -7,6 +7,24 @@ namespace Sol.Foundation.Tests;
 
 public sealed class RuleTargetNamesTests
 {
+    [Fact]
+    public void YamlUsesPlainRulesAndQuotesOnlyAmbiguousScalars()
+    {
+        var codec = new RuleDocumentCodec();
+        RouteRule[] rules = [new("one", RouteKind.Domain, "example.org", RouteAction.Proxy, UseZapret: true),
+            new("two", RouteKind.Process, @"C:/Apps/Telegram.exe", RouteAction.Direct, false),
+            new("three", RouteKind.Process, "App: Special.exe", RouteAction.Direct),
+            new("four", RouteKind.Process, "App #1.exe", RouteAction.Direct),
+            new("five", RouteKind.Ip, "2001:db8::/32", RouteAction.Direct)];
+        var yaml = codec.Export(rules);
+        Assert.Contains("  - DOMAIN-SUFFIX,example.org,PROXY+ZAPRET\n", yaml);
+        Assert.Contains("  # - PROCESS-PATH,C:/Apps/Telegram.exe,DIRECT\n", yaml);
+        Assert.Contains("  - IP-CIDR6,2001:db8::/32,DIRECT\n", yaml);
+        Assert.Contains("\"PROCESS-NAME,App: Special.exe,DIRECT\"", yaml);
+        Assert.Contains("\"PROCESS-NAME,App #1.exe,DIRECT\"", yaml);
+        Assert.Equal(rules.Select(r => r with { Id = "" }), codec.Parse(yaml).Select(r => r with { Id = "" }));
+    }
+
     private static readonly JsonElement Parameters = JsonSerializer.SerializeToElement(new { type = "socks5", server = "127.0.0.1", port = 9 });
 
     [Fact]
