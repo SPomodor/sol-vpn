@@ -37,12 +37,13 @@ public sealed partial class MainWindow
         public Border Surface => _surface;
         private string _baseline;
         private Guid _baselineRevision;
+        private string? _baselineSource;
         private bool _closed, _syncQueued, _allowClose, _closingPrompt;
         public RuleYamlEditorWindow(MainWindow owner)
         {
             _owner = owner;Title = "SOL · YAML-редактор правил";AppWindow.Resize(new SizeInt32(960, 800));
             _baseline = Model.ExportRulesYaml();
-            _baselineRevision = Model.RulesRevision;
+            _baselineRevision = Model.RulesRevision;_baselineSource = Model.SelectedSubscriptionId;
             Editor = new TextBox
             {
                 Name = "RulesYamlEditor", AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
@@ -75,12 +76,12 @@ public sealed partial class MainWindow
             open.IsEnabled = export.IsEnabled = !owner._preview;
             Root.RowDefinitions.Add(new() { Height = GridLength.Auto });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
             Root.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });Root.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            var heading = Label("YAML-редактор правил", "Актуальные локальные правила. Изменения применяются после проверки и сохранения.");
+            var heading = Label("YAML-редактор правил", "Правила выбранной подписки. Изменения применяются после проверки и сохранения.");
             var files = Actions(open, export, Button("Копировать", () => Sol.Visual.Infrastructure.Clipboard.SetText(Editor.Text)));
             var footer = Stack(_dirty, Actions(_save, validate, reload), _status,
-                Text("Порядок строк задаёт приоритет. Сохранение заменяет локальные правила, включая встроенные. Правила подписки управляются отдельно.", "Caption"),
+                Text("Порядок строк задаёт приоритет. Сохранение заменяет правила только выбранной подписки.", "Caption"),
                 new Expander { Header = "Формат YAML", HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Content = Text("Типы: GEOSITE, DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, GEOIP, IP-CIDR, IP-CIDR6, PROCESS-NAME, PROCESS-PATH, CUSTOM-GEOSITE. Назначение: название группы или сервера, DIRECT, REJECT, ZAPRET. Совместная работа: имя+ZAPRET, например SUB+ZAPRET. При совпадении названий указывается источник в квадратных скобках. Старые строки AUTO и GROUP:id поддерживаются. Отключённая строка: # - TYPE,значение,действие.", "Caption") });
+                    Content = Text("Типы: GEOSITE, DOMAIN-SUFFIX, DOMAIN, DOMAIN-KEYWORD, GEOIP, IP-CIDR, IP-CIDR6, PROCESS-NAME, PROCESS-PATH, CUSTOM-GEOSITE. Назначение: название группы или сервера, DIRECT, REJECT, ZAPRET. Совместная работа: имя+ZAPRET, например SUB+ZAPRET. Старые строки AUTO и GROUP:id поддерживаются. Отключённая строка: # - TYPE,значение,действие.", "Caption") });
             Root.Children.Add(heading);Root.Children.Add(files);Root.Children.Add(Editor);Root.Children.Add(footer);
             Grid.SetRow(files, 1);Grid.SetRow(Editor, 2);Grid.SetRow(footer, 3);
             _surface = new Border { Child = Root, Style = Style("EditorWindowSurface") };
@@ -151,7 +152,7 @@ public sealed partial class MainWindow
         private void ModelChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == nameof(ShellViewModel.CanEditRules)) UpdateState();
-            if (args.PropertyName == nameof(ShellViewModel.Rules)) QueueRulesSync();
+            if (args.PropertyName is nameof(ShellViewModel.Rules) or nameof(ShellViewModel.SelectedSubscriptionId)) QueueRulesSync();
         }
         private void RulesChanged(object? sender, NotifyCollectionChangedEventArgs args)
             => QueueRulesSync();
@@ -162,17 +163,17 @@ public sealed partial class MainWindow
         }
         public void RefreshIfClean()
         {
-            if (_baseline == Model.ExportRulesYaml()) return;
+            if (_baselineSource == Model.SelectedSubscriptionId && _baseline == Model.ExportRulesYaml()) return;
             if (!IsDirty) LoadCurrent();
             else ShowStatus(InfoBarSeverity.Warning, "Список правил изменился. Ваш текст сохранён в редакторе. Перед применением перечитайте список.");
         }
         private void LoadCurrent()
         {
-            _baseline = Model.ExportRulesYaml();_baselineRevision = Model.RulesRevision;Editor.Text = _baseline;_status.IsOpen = false;UpdateState();
+            _baseline = Model.ExportRulesYaml();_baselineRevision = Model.RulesRevision;_baselineSource = Model.SelectedSubscriptionId;Editor.Text = _baseline;_status.IsOpen = false;UpdateState();
         }
         public void SaveEditor()
         {
-            try { var count = Model.SaveRulesYaml(Editor.Text, _baseline, _baselineRevision);LoadCurrent();Validated(count, true); }
+            try { var count = Model.SaveRulesYaml(Editor.Text, _baseline, _baselineRevision, _baselineSource);LoadCurrent();Validated(count, true); }
             catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { ShowError(error); }
         }
         private void Validated(int count, bool saved) => ShowStatus(InfoBarSeverity.Success,

@@ -52,17 +52,15 @@ public sealed class PolicyImportTests : IDisposable
         RouteRule crossGroup = new("cross-group", RouteKind.Domain, "foreign.example", RouteAction.Group, TargetId: foreignGroup.Id);
         RouteRule crossProvider = new("cross-provider", RouteKind.Native, "RULE-SET," + foreignProvider.EngineName, RouteAction.Reject);
         var rules = state.ImportedRules.Concat([global, crossGroup, crossProvider]).ToArray();
-        var scoped = SubscriptionPolicyScope.Create(state, rules, false, first);
+        var scoped = SubscriptionPolicyScope.Create(state, rules, first);
         Assert.Equal(2, scoped.Profiles.Length);Assert.All(scoped.Profiles, p => Assert.Equal(first, p.SubscriptionId));
         Assert.Equal(5, scoped.Groups.Length);Assert.Single(scoped.Providers);
-        Assert.Equal(5, scoped.Rules.Length);Assert.Contains(global, scoped.Rules);
+        Assert.Equal(4, scoped.Rules.Length);Assert.DoesNotContain(global, scoped.Rules);
         Assert.DoesNotContain(scoped.Rules, r => r.SubscriptionId == second || r.Id.StartsWith("cross-"));
         Assert.Equal(new[] { "REJECT" }, scoped.Groups.Single(g => g.Id == "legacy").Members);
         Assert.Equal(foreignProfile.Id, legacy.SelectedMemberId);Assert.Equal(new[] { foreignProfile.Id }, legacy.Members);
         using var config = JsonDocument.Parse(MihomoConfiguration.Compose(scoped.Profiles, scoped.Profiles[0].Id, new(17891, 17890, new string('s', 64)), scoped.Rules, [], scoped.Groups, null, scoped.Providers));
         Assert.Equal(2, config.RootElement.GetProperty("proxies").GetArrayLength());
-        var merged = SubscriptionPolicyScope.Create(state, rules, true, first);
-        Assert.Same(state.Profiles, merged.Profiles);Assert.Same(rules, merged.Rules);Assert.Same(state.Groups, merged.Groups);
     }
 
     [Fact]

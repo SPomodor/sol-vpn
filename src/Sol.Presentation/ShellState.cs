@@ -35,7 +35,7 @@ public sealed partial class ShellViewModel : IRulesListModel
     public string Search { get=>_search;set{Set(ref _search,value);RefreshViews();} }
     public string RuleSearch { get=>_ruleSearch;set{Set(ref _ruleSearch,value);RefreshViews();} }
     public string ZapretSearch { get=>_zapretSearch;set{Set(ref _zapretSearch,value);RefreshViews();} }
-    public string? SelectedSubscriptionId { get=>_selectedSubscriptionId;set{Set(ref _selectedSubscriptionId,value);RefreshViews();} }
+    public string? SelectedSubscriptionId { get=>_selectedSubscriptionId;set{if (_selectedSubscriptionId == value) return;Set(ref _selectedSubscriptionId,value);SyncRules();RefreshViews();} }
     private ServerProfile? _selected;
     public ServerProfile? Selected { get=>_selected;set{Set(ref _selected,value);Changed(nameof(SelectedName));} }
     private ZapretPreset? _preset;
@@ -122,9 +122,12 @@ public sealed partial class ShellViewModel : IRulesListModel
         {
             var book = _ruleBook ?? throw new InvalidOperationException("Данные не загружены.");
             var previous = book.State.Rules.FirstOrDefault(rule => rule.Id == id);
+            var source = previous?.SubscriptionId ?? SelectedSubscriptionId ?? throw new InvalidOperationException("Сначала добавьте или выберите подписку.");
+            if (direction.StartsWith("group:", StringComparison.Ordinal) && !GroupRuleActions(sourceId: source).Any(c => c.Value == direction))
+                throw new InvalidOperationException("Выберите сервер или группу из этой подписки.");
             book.SaveRule(new(id ?? Guid.NewGuid().ToString("N"), CoreKind(kind), value.Trim(), CoreAction(direction), previous?.Enabled ?? true,
                 TargetId: direction.StartsWith("group:", StringComparison.Ordinal) ? direction[6..] : null,
-                SubscriptionId: previous?.SubscriptionId, NoResolve: previous?.NoResolve ?? false, UseZapret: useZapret));
+                SubscriptionId: source, Modified: true, NoResolve: previous?.NoResolve ?? false, UseZapret: useZapret));
             return;
         }
         if(string.IsNullOrWhiteSpace(value))throw new InvalidOperationException("Введите значение.");
@@ -137,12 +140,13 @@ public sealed partial class ShellViewModel : IRulesListModel
     }
     public void MoveRuleRelative(string id,string target,bool after){if(!_demo){SafeRuleChange(()=>_ruleBook!.Move(id,target,after));return;}var row=Rules.FirstOrDefault(rule=>rule.Id==id);var other=Rules.FirstOrDefault(rule=>rule.Id==target);if(row==null||other==null||row==other)return;Rules.Remove(row);Rules.Insert(Math.Min(Rules.Count,Rules.IndexOf(other)+(after?1:0)),row);}
     private static string KindName(RuleValueKind kind)=>kind switch{RuleValueKind.Geosite=>"GEOSITE",RuleValueKind.FullDomain=>"DOMAIN",RuleValueKind.Process=>"PROCESS-NAME",RuleValueKind.Ip=>"IP-CIDR",RuleValueKind.Geoip=>"GEOIP",RuleValueKind.Keyword=>"DOMAIN-KEYWORD",RuleValueKind.CustomGeosite=>"CUSTOM-GEOSITE",_=>"DOMAIN-SUFFIX"};
-    public string ExportRulesYaml()=>_ruleBook?.Export() ?? "# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action+(data.UseZapret?"+ZAPRET":"");}))+"\n";
-    public int ValidateRulesYaml(string text)=>_ruleBook?.ValidateDocument(text) ?? ParseYaml(text).Count;
-    public int SaveRulesYaml(string text,string baseline,Guid? revision=null)
+    public string ExportRulesYaml()=>_ruleBook?.Export(SelectedSubscriptionId ?? "") ?? "# Демонстрационные правила · изменения только в памяти\nrules:\n"+string.Join("\n",Rules.Select(row=>{var data=_rules[row.Id];var decoded=RuleValues.Decode(data.Domains[0]);var action=data.Direction switch{"vpn"=>"PROXY","vpn-zapret"=>"AUTO","direct"=>"DIRECT","zapret"=>"ZAPRET",_=>"REJECT"};return "  "+(row.Enabled?"- ":"# - ")+KindName(decoded.Kind)+","+decoded.Value+","+action+(data.UseZapret?"+ZAPRET":"");}))+"\n";
+    public int ValidateRulesYaml(string text)=>_ruleBook?.ValidateDocument(text, SelectedSubscriptionId ?? "") ?? ParseYaml(text).Count;
+    public int SaveRulesYaml(string text,string baseline,Guid? revision=null,string? expectedSource=null)
     {
+        if(expectedSource is not null && expectedSource != SelectedSubscriptionId) throw new InvalidOperationException("Выбрана другая подписка. Перечитайте правила перед сохранением.");
         if(baseline!=ExportRulesYaml())throw new InvalidOperationException("Список изменился. Перечитайте правила.");
-        if (_ruleBook is not null) return _ruleBook.SaveDocument(text, revision ?? _ruleBook.Revision);
+        if (_ruleBook is not null) return _ruleBook.SaveDocument(text, revision ?? _ruleBook.Revision, SelectedSubscriptionId ?? throw new InvalidOperationException("Выберите подписку."));
         var parsed=ParseYaml(text);Rules.Clear();_rules.Clear();
         foreach(var item in parsed){SaveSingleConditionRule(null,item.Kind,item.Value,item.Action,useZapret:item.UseZapret);Rules[^1].Enabled=item.Enabled;}
         return parsed.Count;

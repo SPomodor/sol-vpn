@@ -14,7 +14,7 @@ public sealed partial class RuleBook
                 if (old.SubscriptionId is null) { result.Add(old);continue; }
                 if (!subscriptions.Contains(old.SubscriptionId)) continue;
                 if (pending.Remove(old.Id, out var current)) result.Add(old.Modified ? old : current);
-                else if (old.Modified && !State.IgnoredImportedRuleIds.Contains(old.Id)) result.Add(old with { SubscriptionId = null });
+                else if (old.Modified && !State.IgnoredImportedRuleIds.Contains(old.Id)) result.Add(old);
             }
             foreach (var rule in incoming.Where(r => pending.ContainsKey(r.Id)))
             {

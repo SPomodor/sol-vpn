@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         }
         await CheckToggle("Изменения при работающем VPN", () => Model.AllowLiveConfiguration, () => _foundation.Model.Preferences.AllowLiveConfiguration);
         await CheckToggle("Предупреждать о другом прокси", () => Model.WarnProxyConflict, () => _foundation.Model.Preferences.WarnProxyConflict);
-        await CheckToggle("Объединять подписки", () => Model.MergeSubscriptions, () => _foundation.Model.Preferences.MergeSubscriptions);
+        if (FindVisual<ToggleSwitch>(_pageHost, control => AutomationProperties.GetName(control) == "Объединять подписки") is not null) throw new InvalidOperationException("Removed merge setting remains visible.");
         await CheckToggle("Автообновление подписок", () => Model.AutoRefreshSubscriptions, () => _foundation.Model.Preferences.AutoRefreshSubscriptions);
         var trayRow = VisualElements<Border>(_pageHost).Single(row => row.Name == "SettingsRow" && row.Tag?.ToString() == "При автозапуске сворачивать в трей");
         if (trayRow.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Tray startup row remains visible with interface startup off.");
@@ -51,9 +51,9 @@ public sealed partial class MainWindow
         if (_foundation.Model.Preferences.Theme != _root.RequestedTheme.ToString()) throw new InvalidOperationException("Settings theme was not saved.");
         theme.SelectedIndex = (int)previousTheme;
         Model.VpnTransition = true;
-        if (Toggle("Объединять подписки").IsEnabled || priority.IsEnabled || interval.IsEnabled) throw new InvalidOperationException("Settings controls remained editable during transition.");
+        if (priority.IsEnabled || interval.IsEnabled) throw new InvalidOperationException("Settings controls remained editable during transition.");
         Model.VpnTransition = false;
-        if (!Toggle("Объединять подписки").IsEnabled || !priority.IsEnabled) throw new InvalidOperationException("Settings controls did not recover after transition.");
+        if (!priority.IsEnabled) throw new InvalidOperationException("Settings controls did not recover after transition.");
         foreach (var skin in new[] { ElementTheme.Light, ElementTheme.Dark })
         foreach (var width in new[] { 1160, 640, 480 })
         {

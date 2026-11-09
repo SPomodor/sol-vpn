@@ -40,7 +40,7 @@ public sealed partial class ShellViewModel
         Sol.Core.Zapret.IZapretService? zapret = null)
     {
         _catalog = catalog;_ruleBook = rules;_connection = connection;_probe = probe;_dispatch = dispatch;_saveModes = saveModes;
-        if (preferences is not null) { _mergeSubscriptions = preferences().MergeSubscriptions;_selectedSubscriptionId = preferences().SelectedSubscriptionId;_suspendTelegramRules = preferences().SuspendTelegramRules; }
+        if (preferences is not null) { _selectedSubscriptionId = preferences().SelectedSubscriptionId;_suspendTelegramRules = preferences().SuspendTelegramRules; }
         _startBackground = startBackground;
         _geo = geo;_domains = domains;
         var activeSource = catalog.State.ActiveSubscriptionId();
@@ -92,7 +92,7 @@ public sealed partial class ShellViewModel
             await catalog.DeleteAsync(subscription.Id, _lifetime.Token);
             ReconcileImportedRules(fail: true);SyncRules();
             if (SelectedSubscriptionId == subscription.Id) SelectedSubscriptionId = null;
-            Notice("Подписка удалена. Её серверы исключены из групп; опустевшие группы и правила без назначения блокируют трафик.");
+            Notice("Подписка и её правила удалены. Её серверы исключены из групп.");
         }), ReportError, () => IsReady && !IsBusy && !IsAutoRunning);
         RefreshCommand = Command.FromAsync(_ => RunLiveAsync(async () =>
         {
@@ -158,13 +158,13 @@ public sealed partial class ShellViewModel
         {
             System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
             {
-                if (args.PropertyName is not (nameof(AllowLiveConfiguration) or nameof(WarnProxyConflict) or nameof(AutoPreferVpn) or nameof(AutoRefreshSubscriptions) or nameof(SubscriptionRefreshMinutes) or nameof(MergeSubscriptions) or nameof(SelectedSubscriptionId))) return;
+                if (args.PropertyName is not (nameof(AllowLiveConfiguration) or nameof(WarnProxyConflict) or nameof(AutoPreferVpn) or nameof(AutoRefreshSubscriptions) or nameof(SubscriptionRefreshMinutes) or nameof(SelectedSubscriptionId))) return;
                 try
                 {
                     savePreferences(preferences() with { AllowLiveConfiguration = AllowLiveConfiguration, WarnProxyConflict = WarnProxyConflict,
                         AutoPreferVpn = AutoPreferVpn, AutoRefreshSubscriptions = AutoRefreshSubscriptions, SubscriptionRefreshMinutes = SubscriptionRefreshMinutes,
-                        MergeSubscriptions = MergeSubscriptions, SelectedSubscriptionId = SelectedSubscriptionId ?? "" });
-                    if (args.PropertyName is nameof(AutoPreferVpn) or nameof(MergeSubscriptions)) RequestRulesApply();
+                        SelectedSubscriptionId = SelectedSubscriptionId ?? "" });
+                    if (args.PropertyName is nameof(AutoPreferVpn)) RequestRulesApply();
                 }
                 catch (Exception failure) { ReportError(failure); }
             };
@@ -236,14 +236,14 @@ public sealed partial class ShellViewModel
         var selected = catalog.State.SelectedId ?? throw new InvalidOperationException("Выберите сервер.");
         var primary = catalog.State.PrimaryGroupId();
         var source = catalog.State.Groups.FirstOrDefault(g => g.Id == primary)?.SubscriptionId ?? catalog.State.Profiles.First(p => p.Id == selected).SubscriptionId;
-        var scope = SubscriptionPolicyScope.Create(catalog.State, _ruleBook!.State.Rules, MergeSubscriptions, source);
+        var scope = SubscriptionPolicyScope.Create(catalog.State, _ruleBook!.State.Rules, source);
         if (!scope.Profiles.Any(p => p.Id == selected)) selected = scope.Profiles.FirstOrDefault()?.Id ?? throw new InvalidOperationException("В выбранном источнике нет серверов.");
         return new(scope.Profiles, selected, IsTun ? CaptureMode.Tun : CaptureMode.SystemProxy, IsGlobal, AutoPreferVpn,
             ZapretEnabled, EffectiveRules(scope.Rules), _ruleBook.State.DomainSets, scope.Groups, primary, scope.Providers);
     }
     private async Task SelectVisibleSourceAsync()
     {
-        if (MergeSubscriptions || _catalog is null || SelectedSubscriptionId is null) return;
+        if (_catalog is null || SelectedSubscriptionId is null) return;
         var state = _catalog.State;
         var source = state.ActiveSubscriptionId();
         if (source == SelectedSubscriptionId) return;
@@ -261,7 +261,7 @@ public sealed partial class ShellViewModel
         _favorites.Clear();foreach (var id in _catalog.State.Favorites) _favorites.Add(id);
         Selected = Profiles.FirstOrDefault(p => p.Id == _catalog.State.SelectedId);
         EnsureSelectedSubscription();
-        RefreshViews();Changed(null);
+        SyncRules();RefreshViews();Changed(null);
     }
     private void SyncRules()
     {
@@ -272,7 +272,7 @@ public sealed partial class ShellViewModel
             if (rule.Action == RouteAction.Group && rule.TargetId is { } target) _zapretRuleTargets.Add(target);
             else if (rule.Action is RouteAction.Proxy or RouteAction.Auto) _defaultTargetUsesZapret = true;
         }
-        Rules.ReplaceAll(_ruleBook.State.Rules.Select(rule => new Sol.Presentation.Rules.RuleRow
+        Rules.ReplaceAll(_ruleBook.State.Rules.Where(r => r.SubscriptionId == SelectedSubscriptionId).Select(rule => new Sol.Presentation.Rules.RuleRow
         {
             Id = rule.Id, Name = RuleDisplayValue(rule), MatchSummary = rule.Kind + ", " + RuleDisplayValue(rule) + (rule.SubscriptionId is { } source ? " · Подписка: " + (_catalog?.State.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? source) : ""),
             Direction = (rule.Action == RouteAction.Group ? TargetName(rule.TargetId!) : ActionText(rule.Action)) + (rule.CombinesZapret ? " / ZAPRET" : ""),
@@ -290,7 +290,7 @@ public sealed partial class ShellViewModel
     private void SafeRuleChange(Action action) { try { action(); } catch (Exception error) { ReportError(error); } }
     private void MoveCoreRule(string id, int offset)
     {
-        var rules = _ruleBook!.State.Rules;
+        var rules = _ruleBook!.State.Rules.Where(r => r.SubscriptionId == SelectedSubscriptionId).ToArray();
         var index = Array.FindIndex(rules, r => r.Id == id);
         if (index < 0) return;
         SafeRuleChange(() => _ruleBook.Move(id, rules[Math.Clamp(index + offset, 0, rules.Length - 1)].Id, offset > 0));
@@ -342,6 +342,6 @@ public sealed partial class ShellViewModel
         var prefix = rule.Kind switch { RouteKind.Domain => "domain:", RouteKind.FullDomain => "full:", RouteKind.Keyword => "keyword:", RouteKind.Ip => "ip:",
             RouteKind.Geosite => "geosite:", RouteKind.Geoip => "geoip:", RouteKind.Process => "process:", _ => "sol-set:" };
         return new(rule.Id, rule.Value, [prefix + rule.Value], rule.Action == RouteAction.Group ? "group:" + rule.TargetId : rule.Action == RouteAction.Auto ? "vpn" : LegacyAction(rule.Action), rule.Enabled,
-            rule.SubscriptionId is null ? RuleOrigin.User : RuleOrigin.Subscription, UseZapret: rule.CombinesZapret, SubscriptionId: rule.SubscriptionId);
+            _catalog?.State.ImportedRules.Any(r => r.Id == rule.Id) == true ? RuleOrigin.Subscription : RuleOrigin.User, UseZapret: rule.CombinesZapret, SubscriptionId: rule.SubscriptionId);
     }
 }

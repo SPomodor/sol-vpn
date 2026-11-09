@@ -32,7 +32,6 @@ public sealed partial class MainWindow
     }
     private FrameworkElement SubscriptionBehaviorSettings()
     {
-        var merge = SettingsToggle("Объединять подписки", () => Model.MergeSubscriptions, value => Model.MergeSubscriptions = value, () => Model.CanConfigure);
         var enabled = SettingsToggle("Автообновление подписок", () => Model.AutoRefreshSubscriptions, value => Model.AutoRefreshSubscriptions = value);
         var interval = new NumberBox { Name = "SubscriptionRefreshHours", Value = Model.SubscriptionRefreshMinutes / 60d, Minimum = .25, Maximum = 720, SmallChange = 1, LargeChange = 12,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 140 };
@@ -45,7 +44,6 @@ public sealed partial class MainWindow
         var hours = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };hours.Children.Add(interval);
         var unit = Text("ч", "Caption");unit.VerticalAlignment = VerticalAlignment.Center;hours.Children.Add(unit);
         return SettingsSection("Подписки",
-            SettingRow("Объединять подписки", "Общий список серверов и групп всех подписок и файлов.", merge, "\uE8F1", true),
             SettingRow("Автообновление подписок", "Обновлять по расписанию, пока SOL запущен. При ошибке сохраняется прежняя версия.", enabled, "\uE72C", true),
             SettingRow("Интервал обновления", "От 15 минут до 30 дней. По умолчанию — 12 часов.", hours, "\uE823"));
     }

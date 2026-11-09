@@ -64,7 +64,6 @@ public sealed partial class ShellViewModel
         foreach (var profile in Profiles) Line("Задержка — " + profile.Name, ServerPing(profile.Id));
 
         Section("Подписки, группы и правила");
-        Line("Объединение подписок", MergeSubscriptions);
         Line("Количество", $"подписки {Subscriptions.Count}; серверы {Profiles.Count}; группы {ProxyGroups.Count}; правила {Rules.Count}; наборы {DomainSets.Count}");
         Read("Каталог", () =>
         {

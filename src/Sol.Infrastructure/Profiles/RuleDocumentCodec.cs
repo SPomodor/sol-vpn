@@ -11,8 +11,10 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
     Func<IReadOnlyList<ProxyProfile>>? profiles = null, Func<IReadOnlyList<Subscription>>? subscriptions = null) : IRuleDocumentCodec
 {
     private const string Disabled = "__SOL_DISABLED__:";
-    private RuleTargetNames TargetNames() => new(groups?.Invoke() ?? [], profiles?.Invoke() ?? [], subscriptions?.Invoke() ?? []);
-    public IReadOnlyList<RouteRule> Parse(string text)
+    private RuleTargetNames TargetNames(string? source) => new(
+        (groups?.Invoke() ?? []).Where(g => source is null || g.SubscriptionId == source).ToArray(),
+        (profiles?.Invoke() ?? []).Where(p => source is null || p.SubscriptionId == source).ToArray(), subscriptions?.Invoke() ?? []);
+    public IReadOnlyList<RouteRule> Parse(string text, string? subscriptionId = null)
     {
         if (text.Length > 512000) throw new InvalidOperationException("Документ правил превышает 512 КБ.");
         // Preserve the editor's existing disabled-rule notation as real sequence entries.
@@ -32,7 +34,7 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
                 throw new InvalidOperationException("Ожидается документ rules со списком условий.");
             if (sequence.Children.Count > 10000) throw new InvalidOperationException("Слишком много правил.");
             var result = new List<RouteRule>();
-            var names = TargetNames();
+            var names = TargetNames(subscriptionId);
             foreach (var node in sequence.Children)
             {
                 if (node is not YamlScalarNode { Value: { } value }) throw new InvalidOperationException("Каждое правило должно быть строкой TYPE,значение,действие.");
@@ -43,6 +45,8 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
                 if (useZapret) target = target[..^7];
                 var targetId = names.ByName.GetValueOrDefault(target) ?? (target.StartsWith("GROUP:", StringComparison.Ordinal) ? target[6..] :
                     target is "REJECT-DROP" or "PASS" or "COMPATIBLE" ? target : null);
+                if (subscriptionId is not null && targetId is not null && !names.ById.ContainsKey(targetId) && targetId is not ("REJECT-DROP" or "PASS" or "COMPATIBLE"))
+                    throw new InvalidOperationException("Назначение правила отсутствует в выбранной подписке.");
                 var action = targetId is not null ? RouteAction.Group : target.ToUpperInvariant() switch { "PROXY" or "SOL-DEFAULT-PROXY" => RouteAction.Proxy, "DIRECT" => RouteAction.Direct,
                     "ZAPRET" => RouteAction.Zapret, "AUTO" => RouteAction.Auto, "REJECT" or "BLOCK" => RouteAction.Reject,
                     _ => throw new InvalidOperationException("Неподдерживаемое действие правила.") };
@@ -53,11 +57,11 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
         }
         catch (YamlException error) { throw new InvalidOperationException($"Ошибка YAML около строки {error.Start.Line}: проверьте отступы и кавычки."); }
     }
-    public string Export(IReadOnlyList<RouteRule> rules)
+    public string Export(IReadOnlyList<RouteRule> rules, string? subscriptionId = null)
     {
         if (rules.Count == 0) return "rules: []\n";
         var result = new StringBuilder("rules:\n");
-        var names = TargetNames();
+        var names = TargetNames(subscriptionId);
         foreach (var rule in rules)
         {
             var kind = rule.Kind switch { RouteKind.Domain => "DOMAIN-SUFFIX", RouteKind.FullDomain => "DOMAIN", RouteKind.Keyword => "DOMAIN-KEYWORD",
@@ -65,7 +69,7 @@ public sealed class RuleDocumentCodec(Func<IReadOnlyList<ProxyGroup>>? groups = 
                 RouteKind.Process => rule.Value.Contains('/') ? "PROCESS-PATH" : "PROCESS-NAME", RouteKind.CustomSet => "CUSTOM-GEOSITE", RouteKind.Native => "", _ => throw new InvalidOperationException("Неизвестный тип.") };
             var action = rule.Action switch { RouteAction.Proxy => "PROXY", RouteAction.Direct => "DIRECT", RouteAction.Zapret => "ZAPRET", RouteAction.Auto => "AUTO", RouteAction.Group => "GROUP:" + rule.TargetId, _ => "REJECT" };
             if (rule.Action == RouteAction.Group && names.ById.TryGetValue(rule.TargetId ?? "", out var target)) action = target;
-            if (rule.Action == RouteAction.Proxy && names.ByName.ContainsKey("PROXY")) action = "SOL-DEFAULT-PROXY";
+            if (subscriptionId is null && rule.Action == RouteAction.Proxy && names.ByName.ContainsKey("PROXY")) action = "SOL-DEFAULT-PROXY";
             if (rule.UseZapret) action += "+ZAPRET";
             var value = (rule.Kind == RouteKind.Native ? rule.Value : $"{kind},{rule.Value}") + "," + action + (rule.NoResolve ? ",no-resolve" : "");
             // YAML quoting must round-trip colons, quotes, hashes and process names.

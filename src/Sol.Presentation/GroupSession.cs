@@ -6,10 +6,8 @@ namespace Sol.Presentation;
 
 public sealed partial class ShellViewModel
 {
-    private bool _mergeSubscriptions;
-    public bool MergeSubscriptions { get => _mergeSubscriptions;set { Set(ref _mergeSubscriptions, value);RefreshViews(); } }
-    public ServerProfile[] ScopedProfiles => Profiles.Where(p => MergeSubscriptions || p.SubscriptionId == SelectedSubscriptionId).ToArray();
-    public ProxyGroup[] ScopedProxyGroups => ProxyGroups.Where(g => g.SubscriptionId is not null && (MergeSubscriptions || g.SubscriptionId == SelectedSubscriptionId)).ToArray();
+    public ServerProfile[] ScopedProfiles => Profiles.Where(p => p.SubscriptionId == SelectedSubscriptionId).ToArray();
+    public ProxyGroup[] ScopedProxyGroups => ProxyGroups.Where(g => g.SubscriptionId is not null && (g.SubscriptionId == SelectedSubscriptionId)).ToArray();
     private void EnsureSelectedSubscription()
     {
         if (Subscriptions.Any(s => s.Id == SelectedSubscriptionId)) return;
@@ -85,10 +83,8 @@ public sealed partial class ShellViewModel
     {
         var target = existing?.StartsWith("group:", StringComparison.Ordinal) == true ? existing[6..] : null;
         sourceId ??= ProxyGroups.FirstOrDefault(g => g.Id == target)?.SubscriptionId ?? Profiles.FirstOrDefault(p => p.Id == target)?.SubscriptionId ?? SelectedSubscriptionId;
-        var choices = ProxyGroups.Where(g => g.SubscriptionId is not null && (MergeSubscriptions || g.SubscriptionId == sourceId)).Select(g => new RuleActionChoice("group:" + g.Id, g.Name, true))
-            .Concat(Profiles.Where(p => MergeSubscriptions || p.SubscriptionId == sourceId).Select(p => new RuleActionChoice("group:" + p.Id, p.Name))).ToList();
-        if (existing?.StartsWith("group:", StringComparison.Ordinal) == true && !choices.Any(c => c.Value == existing))
-            choices.Add(new(existing, TargetName(existing[6..]), ProxyGroups.Any(g => g.Id == existing[6..])));
+        var choices = ProxyGroups.Where(g => g.SubscriptionId is not null && (g.SubscriptionId == sourceId)).Select(g => new RuleActionChoice("group:" + g.Id, g.Name, true))
+            .Concat(Profiles.Where(p => p.SubscriptionId == sourceId).Select(p => new RuleActionChoice("group:" + p.Id, p.Name))).ToList();
         return choices.ToArray();
     }
     public RuleActionChoice[] RuleTargetChoices(string? existing = null, string? sourceId = null)
@@ -133,7 +129,7 @@ public sealed partial class ShellViewModel
     private void ReconcileImportedRules(bool fail = false)
     {
         if (_catalog is null || _ruleBook is null) return;
-        try { _ruleBook.ReconcileImportedRules(_catalog.State.ImportedRules, _catalog.State.Subscriptions.Select(s => s.Id).ToHashSet(),
+        try { _ruleBook.AssignUnscopedRules(_catalog.State);_ruleBook.ReconcileImportedRules(_catalog.State.ImportedRules, _catalog.State.Subscriptions.Select(s => s.Id).ToHashSet(),
             _catalog.State.Profiles.Select(p => p.Id).Concat(_catalog.State.Groups.Select(g => g.Id)).Concat(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"]).ToHashSet(),
             _catalog.State.RuleProviders.Select(p => p.EngineName).ToHashSet()); }
         catch (Exception error) when (!fail) { ReportError(error); }
@@ -177,7 +173,7 @@ public sealed partial class ShellViewModel
             await _catalog.SelectGroupMemberAsync(groupId, memberId, _lifetime.Token);
             var group = _catalog.State.Groups.First(g => g.Id == groupId);var source = group.SubscriptionId;
             var activeSource = _catalog.State.Groups.FirstOrDefault(g => g.Id == SelectedGroupId)?.SubscriptionId ?? Selected?.SubscriptionId;
-            if (source is not null && source != activeSource && (!MergeSubscriptions || group.Name.Equals("PROXY", StringComparison.OrdinalIgnoreCase)))
+            if (source is not null && source != activeSource)
                 await _catalog.SelectGroupAsync(groupId, _lifetime.Token);
             try { if (Connected) await _connection!.SwitchAsync(BuildRequest(), _lifetime.Token); }
             catch

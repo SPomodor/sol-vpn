@@ -114,7 +114,7 @@ public sealed partial class ShellViewModel : Observable, IDisposable
         TelegramProxySecret = demo ? "00000000000000000000000000000000" : "";
         Message = "Визуальный проект · демонстрационные данные";
         ServersView = new(Profiles);RulesView = new(Rules);ZapretPresetsView = new(Presets);AutoScoresView = new(Scores);
-        ServersView.Filter = item => item is ServerProfile server && (MergeSubscriptions || server.SubscriptionId == SelectedSubscriptionId) && (!FavoritesOnly || _favorites.Contains(server.Id)) && server.Name.Contains(Search, StringComparison.OrdinalIgnoreCase);
+        ServersView.Filter = item => item is ServerProfile server && (server.SubscriptionId == SelectedSubscriptionId) && (!FavoritesOnly || _favorites.Contains(server.Id)) && server.Name.Contains(Search, StringComparison.OrdinalIgnoreCase);
         ServersView.CustomSort = new ServerDisplayComparer(_favorites);
         RulesView.Filter = item => item is RuleRow rule && (rule.Name + rule.MatchSummary).Contains(RuleSearch, StringComparison.OrdinalIgnoreCase);
         ZapretPresetsView.Filter = item => item is ZapretPreset preset && (!ZapretFavoritesOnly || _strategyFavorites.Contains(preset.Id)) && preset.DisplayName.Contains(ZapretSearch, StringComparison.OrdinalIgnoreCase);

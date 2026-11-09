@@ -94,7 +94,7 @@ public sealed partial class PresentationTests : IDisposable
     }
 
     [Fact]
-    public async Task ExistingRuleUsesItsOwnSourceAndMergedDuplicateNamesAreDistinguished()
+    public async Task ExistingRuleUsesItsOwnSourceAndCannotTargetAnotherSubscription()
     {
         var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
         var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
@@ -112,16 +112,11 @@ public sealed partial class PresentationTests : IDisposable
         Assert.Equal(firstGroup.Id, model.DefaultRuleTarget(editable.SubscriptionId));
         Assert.Equal("group:" + secondGroup.Id, Assert.Single(model.RuleTargetChoices(), c => c.Label == "PROXY").Value);
         Assert.Single(model.RuleTargetChoices(editable.Direction), c => c.Label == "PROXY");
-        model.MergeSubscriptions = true;
-        choices = model.RuleTargetChoices(editable.Direction, editable.SubscriptionId);
-        Assert.Contains(choices, c => c.Label == "PROXY · Alpha" && c.Value == "group:" + firstGroup.Id);
-        Assert.Contains(choices, c => c.Label == "PROXY · Beta" && c.Value == "group:" + secondGroup.Id);
-        Assert.Equal(choices.Length, choices.Select(c => c.Label).Distinct().Count());
-        model.MergeSubscriptions = false;
         var crossSource = model.RuleTargetChoices("group:" + secondGroup.Id, first);
-        Assert.Contains(crossSource, c => c.Label == "PROXY · Beta" && c.Value == "group:" + secondGroup.Id);
-        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Proxy, UseZapret: true));
-        rules.SaveRule(new("explicit", RouteKind.Domain, "explicit.example", RouteAction.Group, TargetId: firstGroup.Id, UseZapret: true));
+        Assert.DoesNotContain(crossSource, c => c.Value == "group:" + secondGroup.Id);
+        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Proxy, SubscriptionId: first, UseZapret: true));
+        rules.SaveRule(new("explicit", RouteKind.Domain, "explicit.example", RouteAction.Group, TargetId: firstGroup.Id, SubscriptionId: first, UseZapret: true));
+        model.SelectedSubscriptionId = first;
         Assert.Equal("PROXY / ZAPRET", model.Rules.Single(r => r.Id == "legacy").Direction);
         Assert.Equal("PROXY / ZAPRET", model.Rules.Single(r => r.Id == "explicit").Direction);
         Assert.Equal(RouteAction.Proxy, rules.State.Rules.Single(r => r.Id == "legacy").Action);
@@ -162,7 +157,7 @@ public sealed partial class PresentationTests : IDisposable
         Assert.True(model.TargetUsesZapret(server.Id));Assert.True(model.Rules.Single().UseZapret);
         model.Rules.Single().Toggle.Execute(null);Assert.False(model.TargetUsesZapret(server.Id));model.Rules.Single().Toggle.Execute(null);
         Assert.Equal("Two / ZAPRET", model.Rules.Single().Direction);
-        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Auto));
+        rules.SaveRule(new("legacy", RouteKind.Domain, "legacy.example", RouteAction.Auto, SubscriptionId: model.SelectedSubscriptionId));
         var legacy = model.GetEditableRule("legacy")!;Assert.Equal("vpn", legacy.Direction);Assert.True(legacy.UseZapret);
         model.SaveSingleConditionRule(legacy.Id, RuleValueKind.Domain, "legacy.example", legacy.Direction, useZapret: legacy.UseZapret);
         Assert.Equal(RouteAction.Proxy, rules.State.Rules.Single(r => r.Id == "legacy").Action);Assert.True(rules.State.Rules.Single(r => r.Id == "legacy").UseZapret);
@@ -171,13 +166,12 @@ public sealed partial class PresentationTests : IDisposable
         model.ReconnectCommand.Execute(null);await model.ReconnectCommand.Execution;
         var automatic = catalog.State.Groups.Single(g => g.Kind == ProxyGroupKind.UrlTest);
         Assert.Equal(automatic.Id, connection.LastRequest!.SelectedGroupId);Assert.Equal(automatic.SubscriptionId, Assert.Single(connection.LastRequest.Profiles).SubscriptionId);
-        model.MergeSubscriptions = true;
         await model.ChooseGroupMemberAsync(sub.Id, sub.Members[0]);
-        Assert.Equal(automatic.Id, connection.LastRequest!.SelectedGroupId); // a secondary group used by rules does not replace the main exit
+        Assert.Equal(primary.Id, connection.LastRequest!.SelectedGroupId); // the source uses its own primary PROXY group
     }
 
     [Fact]
-    public async Task SourceBrowserIsSeparateFromLiveSelectionAndMergePreferenceSurvivesRestart()
+    public async Task SourceBrowserIsSeparateFromLiveSelectionAndSelectedSourceSurvivesRestart()
     {
         var catalog = new ProfileCatalog(new ProtectedProfileCatalogStore(_directory), new ProxyImporter(), new Source());
         var rules = new RuleBook(new ProtectedRoutingStore(_directory), new RuleDocumentCodec());
@@ -186,7 +180,7 @@ public sealed partial class PresentationTests : IDisposable
         model.AttachLive(catalog, rules, connection, new Probe(), a => a(), (_, _) => { }, () => preferences, value => preferences = value);
         await model.ImportAsync("socks5://127.0.0.1:10001#First", "First file");var first = model.SelectedSubscriptionId;
         await model.ImportAsync("socks5://127.0.0.1:10002#Second", "Second file");var second = model.SelectedSubscriptionId;
-        Assert.NotEqual(first, second);Assert.False(model.MergeSubscriptions);
+        Assert.NotEqual(first, second);
         Assert.Equal("Second", Assert.Single(model.ScopedProfiles).Name);
         model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;
         Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
@@ -195,15 +189,13 @@ public sealed partial class PresentationTests : IDisposable
         Assert.Equal(requests, connection.Requests); // browsing never changes an active connection
         model.ChooseCommand.Execute(model.ScopedProfiles.Single());await model.ChooseCommand.Execution;
         Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
-        model.MergeSubscriptions = true;
-        Assert.Equal(2, model.ScopedProfiles.Length);Assert.Equal(2, connection.LastRequest!.Profiles.Count);
-        Assert.True(preferences.MergeSubscriptions);Assert.Equal(second, preferences.SelectedSubscriptionId);
+        Assert.Single(model.ScopedProfiles);Assert.Single(connection.LastRequest!.Profiles);
+        Assert.Equal(second, preferences.SelectedSubscriptionId);
         using (var restored = new ShellViewModel(false))
         {
             restored.AttachLive(catalog, rules, new Connection(), new Probe(), a => a(), (_, _) => { }, () => preferences);
-            Assert.True(restored.MergeSubscriptions);Assert.Equal(second, restored.SelectedSubscriptionId);
+            Assert.Single(restored.ScopedProfiles);Assert.Equal(second, restored.SelectedSubscriptionId);
         }
-        model.MergeSubscriptions = false;
         Assert.Equal(second, Assert.Single(connection.LastRequest!.Profiles).SubscriptionId);
         Assert.Equal(second, Assert.Single(model.ScopedProfiles).SubscriptionId);
     }
@@ -272,9 +264,9 @@ public sealed partial class PresentationTests : IDisposable
             if (++calls == 1) await release.Task;
             else latest.TrySetResult(request);
         };
-        rules.SaveRule(new("one", RouteKind.Domain, "one.example", RouteAction.Direct));
+        rules.SaveRule(new("one", RouteKind.Domain, "one.example", RouteAction.Direct, SubscriptionId: model.SelectedSubscriptionId));
         Assert.Equal(1, calls);
-        rules.SaveRule(new("two", RouteKind.Domain, "two.example", RouteAction.Reject));
+        rules.SaveRule(new("two", RouteKind.Domain, "two.example", RouteAction.Reject, SubscriptionId: model.SelectedSubscriptionId));
         release.SetResult();
         var applied = await latest.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(2, calls);Assert.Equal(2, applied.Rules.Count);
@@ -429,8 +421,8 @@ public sealed partial class PresentationTests : IDisposable
         var keep = catalog.State.Profiles.Single(p => p.SubscriptionId != source.Id);
         await model.SaveProxyGroupAsync(new("copy", "Copy", ProxyGroupKind.Select, [oldGroup.Id, oldProfile.Id], SelectedMemberId: oldGroup.Id));
         await model.SaveProxyGroupAsync(new("mixed", "Mixed", ProxyGroupKind.Fallback, [oldProfile.Id, keep.Id]));
-        rules.SaveRule(new("custom-target", RouteKind.Domain, "private.example", RouteAction.Group, TargetId: oldGroup.Id));
-        rules.SaveRule(new("custom-provider", RouteKind.Native, "RULE-SET," + provider.EngineName, RouteAction.Reject));
+        rules.SaveRule(new("custom-target", RouteKind.Domain, "private.example", RouteAction.Group, TargetId: oldGroup.Id, SubscriptionId: source.Id));
+        rules.SaveRule(new("custom-provider", RouteKind.Native, "RULE-SET," + provider.EngineName, RouteAction.Reject, SubscriptionId: source.Id));
         await catalog.SelectGroupAsync("copy");model.SelectedSubscriptionId = source.Id;
         if (connected) { model.ConnectCommand.Execute(null);await model.ConnectCommand.Execution;Assert.True(model.Connected);model.AllowLiveConfiguration = false; }
         model.DeleteSubscriptionCommand.Execute(source);await model.DeleteSubscriptionCommand.Execution;
@@ -440,8 +432,7 @@ public sealed partial class PresentationTests : IDisposable
         Assert.Equal("REJECT", catalog.State.Groups.Single(g => g.Id == "copy").SelectedMemberId);
         Assert.Equal(new[] { keep.Id }, catalog.State.Groups.Single(g => g.Id == "mixed").Members);
         Assert.Empty(catalog.State.RuleProviders);Assert.DoesNotContain(rules.State.Rules, r => r.SubscriptionId == source.Id);
-        Assert.Equal(RouteAction.Reject, rules.State.Rules.Single(r => r.Id == "custom-target").Action);
-        Assert.False(rules.State.Rules.Single(r => r.Id == "custom-provider").Enabled);Assert.Equal(keep.SubscriptionId, model.SelectedSubscriptionId);
+        Assert.DoesNotContain(rules.State.Rules, r => r.Id is "custom-target" or "custom-provider");Assert.Equal(keep.SubscriptionId, model.SelectedSubscriptionId);
         new ProtectedProfileCatalogStore(_directory).Load().Value.Validate();
         Sol.Infrastructure.Mihomo.MihomoConfiguration.Compose(catalog.State.Profiles, keep.Id, new(19090, 19091, new string('s', 64)), rules.State.Rules, [], catalog.State.Groups, "copy", []);
     }

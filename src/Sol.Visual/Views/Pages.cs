@@ -124,7 +124,7 @@ public sealed partial class MainWindow
         var summary = new Grid { ColumnSpacing = 12 };
         summary.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });summary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         summary.Children.Add(hint);summary.Children.Add(count);Grid.SetColumn(count, 1);
-        return Page("Правила", "Условия и порядок маршрутизации трафика", Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
+        return Page("Правила", "Условия и порядок маршрутизации трафика", SubscriptionSourceSelector(), Row(Input("Поиск правил", () => Model.RuleSearch, v => Model.RuleSearch = v), Actions(Button("YAML-редактор", ShowRulesYamlEditor), Button("Добавить правило", () => _ = RuleDialogAsync(), true))),
             summary, rules,
             LiveCollection(Model.RulesView, () => Model.RulesView.Cast<object>().Any() ? "" : "Правила не найдены. Измените запрос или добавьте правило.", "Caption"));
     }

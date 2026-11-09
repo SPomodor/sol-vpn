@@ -13,6 +13,20 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, string> _proxyGroupSearches = [];
     private readonly Dictionary<string, Expander> _visibleProxyGroups = [];
 
+    private FrameworkElement SubscriptionSourceSelector()
+    {
+        var subscription = new ComboBox { ItemsSource = Model.Subscriptions, DisplayMemberPath = "Name", PlaceholderText = "Выберите подписку или файл", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(subscription, "Выбранная подписка или файл");
+        var syncing = false;
+        subscription.SelectionChanged += (_, _) => { if (!syncing && subscription.SelectedItem is SubscriptionInfo source) Model.SelectedSubscriptionId = source.Id; };
+        Watch(() =>
+        {
+            syncing = true;subscription.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);syncing = false;
+            subscription.IsEnabled = !_preview && !Model.IsBusy && Model.Subscriptions.Count > 0;
+        });
+        return subscription;
+    }
+
     private FrameworkElement GroupsView(FrameworkElement tabs)
     {
         var cards = new StackPanel { Name = "ProxyGroupsList", Spacing = 10 };
@@ -23,23 +37,13 @@ public sealed partial class MainWindow
         favorites.MinHeight = 36;favorites.VerticalAlignment = VerticalAlignment.Center;favorites.VerticalContentAlignment = VerticalAlignment.Center;favorites.Padding = new(8, 0, 0, 2);
         var toolbar = Actions(favorites, pingAll,
             Button("Добавить подписку", () => _ = SubscriptionDialogAsync()));
-        var subscription = new ComboBox { ItemsSource = Model.Subscriptions, DisplayMemberPath = "Name", PlaceholderText = "Выберите подписку или файл", HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(subscription, "Выбранная подписка или файл");
-        var syncing = false;
-        subscription.SelectionChanged += (_, _) => { if (!syncing && subscription.SelectedItem is SubscriptionInfo source) Model.SelectedSubscriptionId = source.Id; };
-        Watch(() =>
-        {
-            syncing = true;subscription.SelectedItem = Model.Subscriptions.FirstOrDefault(s => s.Id == Model.SelectedSubscriptionId);syncing = false;
-            subscription.Visibility = Model.MergeSubscriptions ? Visibility.Collapsed : Visibility.Visible;subscription.IsEnabled = !_preview && !Model.IsBusy && Model.Subscriptions.Count > 0;
-        });
-        var sources = Stack(subscription, Live(() => Model.MergeSubscriptions ? "Объединённый список всех подписок и файлов" : "", "Caption"));
-        sources.Spacing = 0;
+        var sources = SubscriptionSourceSelector();
         string? structure = null;
         void Rebuild()
         {
             // Selections and latency update existing controls; only membership changes replace cards.
             var profiles = Model.ScopedProfiles;var imported = Model.ScopedProxyGroups;
-            var next = Model.MergeSubscriptions + ":" + Model.SelectedSubscriptionId + "\n" + string.Join('\n', profiles.Select(p => p.Id + ":" + p.Name).Concat(imported.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + g.SourceKind + ":" + string.Join('|', g.Members))));
+            var next = Model.SelectedSubscriptionId + "\n" + string.Join('\n', profiles.Select(p => p.Id + ":" + p.Name).Concat(imported.Select(g => g.Id + ":" + g.Name + ":" + g.Kind + ":" + g.SourceKind + ":" + string.Join('|', g.Members))));
             if (next == structure) return;
             structure = next;cards.Children.Clear();_visibleProxyGroups.Clear();
             if (profiles.Length == 0 && imported.Length == 0) { cards.Children.Add(Text("Добавьте подписку или импортируйте конфигурацию, чтобы увидеть серверы.", "Caption"));return; }
@@ -115,7 +119,7 @@ public sealed partial class MainWindow
                 (Model.FavoritesOnly ? string.Join('|', Model.Profiles.Where(p => Model.IsServerFavorite(p.Id)).Select(p => p.Id)) : "all");
             if (!force && filters == nextFilters) return;
             filters = nextFilters;
-            var scope = !Model.MergeSubscriptions ? Model.ScopedProfiles.Select(p => p.Id).ToHashSet() : null;
+            var scope = Model.ScopedProfiles.Select(p => p.Id).ToHashSet();
             bool Match(string member) => (query.Length == 0 || Model.TargetName(member).Contains(query, StringComparison.OrdinalIgnoreCase)) &&
                 (global.Length == 0 || Model.TargetName(member).Contains(global, StringComparison.OrdinalIgnoreCase) || (group?.Name ?? "VPN").Contains(global, StringComparison.OrdinalIgnoreCase)) &&
                 (scope is null || scope.Contains(member) || member is "DIRECT" or "REJECT" || Model.GroupProfileIds(member).Any(scope.Contains)) &&
@@ -152,7 +156,6 @@ public sealed partial class MainWindow
             badge.Text = group?.Kind switch { ProxyGroupKind.UrlTest => "URL TEST", ProxyGroupKind.Fallback => "FALLBACK", ProxyGroupKind.LoadBalance => "LOAD BALANCE", _ => "SELECTOR" };
             glyph.Glyph = group?.Kind == ProxyGroupKind.Select || group is null ? "\uE8AB" : "\uE945";
             current.Text = standaloneMembers is not null && !standaloneMembers.Contains(Model.CurrentGroupMember(null) ?? "") ? $"Серверов: {standaloneMembers.Length}" : Model.GroupCurrentLabel(id);
-            if (Model.MergeSubscriptions && group?.SubscriptionId is { } origin) current.Text = Model.Subscriptions.FirstOrDefault(s => s.Id == origin)?.Name + " · " + current.Text;
             ToolTipService.SetToolTip(text, title.Text + "\n" + current.Text + (group?.SubscriptionId is { } source ? "\n" + Model.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name : ""));
             ping.IsEnabled = !_preview && (!Model.IsPingingServers || id is null);
             if (expander.IsExpanded || Model.Search.Length > 0 || Model.FavoritesOnly || Model.SelectedSubscriptionId is not null || filters is not null) RenderMembers();

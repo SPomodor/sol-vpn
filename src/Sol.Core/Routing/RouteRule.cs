@@ -44,6 +44,6 @@ public interface IRoutingStore
 }
 public interface IRuleDocumentCodec
 {
-    IReadOnlyList<RouteRule> Parse(string text);
-    string Export(IReadOnlyList<RouteRule> rules);
+    IReadOnlyList<RouteRule> Parse(string text, string? subscriptionId = null);
+    string Export(IReadOnlyList<RouteRule> rules, string? subscriptionId = null);
 }

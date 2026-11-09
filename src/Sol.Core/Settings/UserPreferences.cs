@@ -25,7 +25,6 @@ public sealed record UserPreferences
     public bool AutoPreferVpn { get; init; } = true;
     public bool AutoRefreshSubscriptions { get; init; } = true;
     public int SubscriptionRefreshMinutes { get; init; } = 720;
-    public bool MergeSubscriptions { get; init; }
     public string SelectedSubscriptionId { get; init; } = "";
     public int TelegramPort { get; init; } = 1443;
     public string TelegramSecret { get; init; } = "";
