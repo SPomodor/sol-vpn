@@ -49,11 +49,12 @@ public sealed class ConnectionTests
     {
         public Task<IReadOnlyList<ProxyRuntime>> ReadProxyRuntimeAsync(int port, string secret, CancellationToken token) => Task.FromResult<IReadOnlyList<ProxyRuntime>>([]);
         public bool RejectListeners;
+        public int ListenerFailures;
         public bool RejectTun;
         public int ReloadFailures, SelectFailures;
         public List<string> Calls = [];
         public Task VerifyListenersAsync(int port, string secret, int mixedPort, bool tun, CancellationToken token)
-        { Calls.Add("verify-" + tun);return RejectListeners || RejectTun && tun ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask; }
+        { Calls.Add("verify-" + tun);if (ListenerFailures > 0) { ListenerFailures--;throw new InvalidOperationException("listener unavailable"); }return RejectListeners || RejectTun && tun ? throw new InvalidOperationException("listener unavailable") : Task.CompletedTask; }
         public string? Selected;
         public Task SelectAsync(int port, string secret, string name, CancellationToken token) { Calls.Add("select");if (SelectFailures > 0) { SelectFailures--;throw new InvalidOperationException("selection failed"); }Selected = name; return Task.CompletedTask; }
         public Task SetTunAsync(int port, string secret, bool enabled, CancellationToken token) { Calls.Add("tun-" + enabled);return Task.CompletedTask; }
@@ -64,6 +65,35 @@ public sealed class ConnectionTests
     }
     private sealed class Session(Action release) : IDisposable { public void Dispose() => release(); }
     private static SystemProxyCoordinator Coordinator(Proxy proxy, Journal journal) => new(proxy, journal, new(Guid.NewGuid(), 123, DateTimeOffset.UtcNow), _ => false);
+    [Fact]
+    public async Task FailedCaptureRecoveryCannotRemainStuckConnecting()
+    {
+        var control = new Control();
+        await using var connection = new MihomoConnectionService(new Engine(), control, Coordinator(new Proxy(), new Journal()), () => new(), () => false);
+        await connection.ConnectAsync(Request(mode: CaptureMode.LocalOnly), false, default);
+        control.RejectListeners = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request("two", CaptureMode.LocalOnly), default));
+        Assert.Equal(ConnectionPhase.Faulted, connection.Snapshot.Phase);Assert.Null(connection.Controller);
+    }
+    [Fact]
+    public async Task BrokenLocalCaptureIsRecreatedBeforeApplyingServerSwitch()
+    {
+        var engine = new Engine();var control = new Control();var proxy = new Proxy();
+        await using var connection = new MihomoConnectionService(engine, control, Coordinator(proxy, new Journal()), () => new(), () => false);
+        await connection.ConnectAsync(Request(mode: CaptureMode.LocalOnly), false, default);
+        control.ListenerFailures = 1;
+        await connection.SwitchAsync(Request("two", CaptureMode.LocalOnly), default);
+        Assert.Equal(ConnectionPhase.Connected, connection.Snapshot.Phase);Assert.Equal("two", connection.Snapshot.ActiveProfileId);
+        Assert.Equal(2, engine.Starts);Assert.Equal(0, proxy.Writes);
+    }
+    [Fact]
+    public async Task ServerSwitchWithoutActiveSessionFailsExplicitly()
+    {
+        await using var connection = new MihomoConnectionService(new Engine(), new Control(), Coordinator(new Proxy(), new Journal()), () => new(), () => false);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => connection.SwitchAsync(Request(), default));
+        Assert.Contains("активная сессия", error.Message);
+        Assert.Equal(ConnectionPhase.Disconnected, connection.Snapshot.Phase);
+    }
     private static ConnectionRequest Request(string selected = "one", CaptureMode mode = CaptureMode.SystemProxy)
     {
         var data = JsonSerializer.SerializeToElement(new { type = "socks5", server = "127.0.0.1", port = 1080 });

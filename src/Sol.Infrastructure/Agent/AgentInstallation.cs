@@ -10,6 +10,18 @@ public static class AgentInstallation
 {
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SOL", "Agent");
     public static string Executable => Path.Combine(DirectoryPath, "Sol.Agent.exe");
+    public static bool PackageNeedsUpdate(string directory)
+    {
+        if (!IsInstalled) return false;
+        foreach (var name in new[] { "Sol.Infrastructure.dll", "Sol.Core.dll" })
+        {
+            var package = Path.Combine(directory, "agent", name);var installed = Path.Combine(DirectoryPath, name);
+            if (!File.Exists(package) || !File.Exists(installed)) return true;
+            using var source = File.OpenRead(package);using var target = File.OpenRead(installed);
+            if (!System.Security.Cryptography.SHA256.HashData(source).SequenceEqual(System.Security.Cryptography.SHA256.HashData(target))) return true;
+        }
+        return false;
+    }
     public static bool AutomaticStart
     {
         get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.StartType == ServiceStartMode.Automatic; }

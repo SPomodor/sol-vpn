@@ -11,6 +11,7 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 var token = deadline.Token;
 var client = new AgentClient();
 var status = await client.CallAsync<AgentStatus>(AgentOperation.Status, token: token);
+if (args.Contains("--inspect-tun")) Console.WriteLine("Read-only SOL-TUN adapter/routes readiness: " + TunReadiness.IsReady());
 if (args.Contains("--connect-local"))
 {
     if (status.Connection.Phase != ConnectionPhase.Disconnected || status.Zapret.Running || status.TelegramRunning)

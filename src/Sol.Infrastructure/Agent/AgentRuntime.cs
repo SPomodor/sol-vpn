@@ -100,6 +100,7 @@ public sealed class AgentRuntime : IAsyncDisposable
                 var request = AgentInputPolicy.Normalize(command.Request);
                 var previous = _preferences;_preferences = command.Preferences;
                 var actual = request with { Capture = request.Capture == CaptureMode.SystemProxy ? CaptureMode.LocalOnly : request.Capture };
+                Log($"VPN: {operation}; захват {request.Capture}; цель {request.SelectedGroupId ?? request.SelectedId}.");
                 try
                 {
                     if (operation == AgentOperation.Switch) await _connection.SwitchAsync(actual, token).ConfigureAwait(false);
@@ -107,8 +108,9 @@ public sealed class AgentRuntime : IAsyncDisposable
                     else await _connection.ConnectAsync(actual, false, token).ConfigureAwait(false);
                     _capture = request.Capture;
                     _global = request.Global;
+                    Log($"VPN: {operation} подтверждён; состояние {_connection.Snapshot.Phase}.");
                 }
-                catch { _preferences = previous;throw; }
+                catch (Exception error) { _preferences = previous;Log("VPN: команда не выполнена: " + Core.Diagnostics.DiagnosticRedactor.Sanitize(error.Message, []));throw; }
                 return Status();
             }
             case AgentOperation.Disconnect: await _connection.DisconnectAsync(token).ConfigureAwait(false);return Status();

@@ -34,9 +34,18 @@ public sealed partial class EngineLifecycleTests : IDisposable
     }
     private static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            try
+            {
+                using var udp = new UdpClient(AddressFamily.InterNetwork);udp.ExclusiveAddressUse = true;
+                udp.Client.Bind(new IPEndPoint(IPAddress.Loopback, port));return port;
+            }
+            catch (SocketException) { } // Mixed binds TCP and UDP; Windows may reserve a UDP range independently.
+        }
+        throw new InvalidOperationException("No free local TCP/UDP test port.");
     }
     private static string Config(int port, string secret) => JsonSerializer.Serialize(new Dictionary<string, object>
     {

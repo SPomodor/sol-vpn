@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Net;
+using System.Net.Sockets;
 using Sol.Core.Connections;
 
 namespace Sol.Infrastructure.Mihomo;
@@ -38,16 +40,31 @@ public sealed class MihomoControl : IMihomoControl, IDisposable
                 using var response = await SendAsync(port, secret, HttpMethod.Get, "/configs", null, 3000, deadline.Token);
                 using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
                 var root = json.RootElement;
-                // GET /configs reports live listeners (GetPorts/GetTunConf), not just requested YAML.
+                // API flags alone can survive listener failures; also verify SOCKS and Windows TUN routes.
                 if (root.TryGetProperty("mixed-port", out var mixed) && mixed.TryGetInt32(out var actualPort) && actualPort == mixedPort &&
                     root.TryGetProperty("tun", out var device) && device.TryGetProperty("enable", out var enabled) &&
                     enabled.ValueKind is JsonValueKind.True or JsonValueKind.False && enabled.GetBoolean() == tun &&
-                    (!tun || (device.TryGetProperty("device", out var name) && name.GetString() == "SOL-TUN"))) return;
+                    (!tun || (device.TryGetProperty("device", out var name) && name.GetString() == "SOL-TUN" && Windows.TunReadiness.IsReady())) &&
+                    await ProxyListenerReadyAsync(mixedPort, deadline.Token).ConfigureAwait(false)) return;
                 await Task.Delay(100, deadline.Token);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         { throw new InvalidOperationException("mihomo не подтвердил рабочий порт прокси или TUN. Проверьте журнал и права доступа."); }
+    }
+    private static async Task<bool> ProxyListenerReadyAsync(int port, CancellationToken token)
+    {
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);probe.CancelAfter(TimeSpan.FromMilliseconds(750));
+        try
+        {
+            using var socket = new TcpClient(AddressFamily.InterNetwork);
+            await socket.ConnectAsync(IPAddress.Loopback, port, probe.Token).ConfigureAwait(false);
+            var stream = socket.GetStream();await stream.WriteAsync(new byte[] { 5, 1, 0 }, probe.Token).ConfigureAwait(false);
+            var response = new byte[2];await stream.ReadExactlyAsync(response, probe.Token).ConfigureAwait(false);
+            return response[0] == 5 && response[1] == 0;
+        }
+        catch (Exception error) when (error is SocketException or IOException) { return false; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
     }
     public async Task SelectAsync(int port, string secret, string engineName, CancellationToken cancellationToken)
     {

@@ -135,7 +135,24 @@ public sealed class MihomoConnectionService : IConnectionService
         var needsReconnect = false;
         try
         {
-            if (Snapshot.Phase != ConnectionPhase.Connected || Controller is null || _request is null) return;
+            if (Snapshot.Phase != ConnectionPhase.Connected || Controller is null || _request is null)
+                throw new InvalidOperationException("Смена сервера не выполнена: активная сессия mihomo отсутствует. Подключитесь заново.");
+            try { await _control.VerifyListenersAsync(Controller.Port, Controller.Secret, _activeMixedPort, _request.Capture == CaptureMode.Tun, cancellationToken).ConfigureAwait(false); }
+            catch (InvalidOperationException)
+            {
+                var replace = CanReplaceProxyDuringSession(request);
+                Publish(new(ConnectionPhase.Connecting, Error: "Локальный захват mihomo не готов. Восстанавливаем сессию перед сменой сервера."));
+                try { await ConnectCoreAsync(request, replace, cancellationToken).ConfigureAwait(false); }
+                catch (Exception error)
+                {
+                    var cleanup = "";
+                    try { await DisconnectCoreAsync().ConfigureAwait(false); }
+                    catch { cleanup = " Требуется восстановление сети в диагностике."; }
+                    Publish(new(ConnectionPhase.Faulted, Error: "Не удалось восстановить локальный захват. " + PublicError(error) + cleanup));
+                    throw new InvalidOperationException(Snapshot.Error, error);
+                }
+                return;
+            }
             needsReconnect = _request.Capture != request.Capture || _request.Global != request.Global ||
                 _request.PreferVpn != request.PreferVpn || _request.ZapretRunning != request.ZapretRunning ||
                 !SameProfiles(_request, request) ||

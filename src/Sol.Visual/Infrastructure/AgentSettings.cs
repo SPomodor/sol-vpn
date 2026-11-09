@@ -135,28 +135,62 @@ public sealed partial class MainWindow
         if (_foundation.Live is null || !(preferences.RestoreVpnAfterRestart && preferences.VpnWasConnected || preferences.RestoreZapretAfterRestart && preferences.ZapretWasRunning || preferences.RestoreTelegramAfterRestart && preferences.TelegramWasRunning)) return;
         try
         {
+            var token = _startupRestoreStop.Token;
+            Model.Notice("Автовосстановление: ожидаем готовность компонентов SOL.");
             if (_foundation.Live.UsesAgent)
             {
                 if (!await AgentInstallation.WaitUntilReadyAsync()) { Model.Notice("Компоненты SOL не восстановлены: служба ещё не готова.");return; }
             }
             if (_exiting) return;
             var privileged = _foundation.Live.UsesAgent || Sol.Infrastructure.Windows.ApplicationLauncher.IsElevated();
-            async Task Restore(Func<Task> action) { try { await action(); } catch (Exception error) { Model.ReportOperationError(error); } }
+            async Task Restore(string name, Func<Task> action)
+            {
+                Model.Notice("Автовосстановление: запуск " + name + ".");
+                try { await action();Model.Notice("Автовосстановление: команда запуска " + name + " выполнена."); }
+                catch (Exception error) { Model.ReportOperationError(error); }
+            }
             var latest = _foundation.Model.Preferences;
-            if (latest.RestoreTelegramAfterRestart && latest.TelegramWasRunning) await Restore(Model.RestoreTelegramAsync);
+            if (latest.RestoreTelegramAfterRestart && latest.TelegramWasRunning) await Restore("Telegram", Model.RestoreTelegramAsync);
+            latest = _foundation.Model.Preferences;
+            if (latest.RestoreVpnAfterRestart && latest.VpnWasConnected || latest.RestoreZapretAfterRestart && latest.ZapretWasRunning)
+            {
+                Model.Notice("Автовосстановление: ожидаем сетевой интерфейс и шлюз Windows.");
+                if (!await Sol.Infrastructure.Windows.StartupNetwork.WaitAsync(token)) { Model.Notice("Автовосстановление: сеть Windows не готова, VPN и обход DPI не запущены.");return; }
+            }
             latest = _foundation.Model.Preferences;
             if (latest.RestoreZapretAfterRestart && latest.ZapretWasRunning)
             {
-                if (privileged) await Restore(Model.RestoreZapretAsync);
+                if (privileged) await Restore("обхода DPI", Model.RestoreZapretAsync);
                 else Model.Notice("Для автоматического восстановления обхода DPI установите службу SOL Agent.");
             }
             latest = _foundation.Model.Preferences;
-            if (!_exiting && latest.RestoreVpnAfterRestart && latest.VpnWasConnected && !Model.Connected)
+            if (!_exiting && latest.RestoreVpnAfterRestart && latest.VpnWasConnected)
             {
-                if (!Model.IsTun || privileged) await Restore(Model.RestoreVpnAsync);
+                if (!Model.IsTun || privileged)
+                {
+                    for (var attempt = 0; attempt < 2 && !_exiting; attempt++)
+                    {
+                        latest = _foundation.Model.Preferences;
+                        if (!latest.RestoreVpnAfterRestart || !latest.VpnWasConnected) break;
+                        for (var wait = 0; wait < 100 && Model.IsBusy && !_exiting; wait++) await Task.Delay(100, token);
+                        if (_exiting || Model.IsBusy) { Model.Notice("Автовосстановление VPN отложено: другая операция ещё выполняется.");break; }
+                        Model.Notice($"Автовосстановление VPN: попытка {attempt + 1}, режим {(Model.IsTun ? "TUN" : "системный прокси")}.");
+                        try
+                        {
+                            await Model.RestoreVpnAsync(verifyExisting: true);
+                            Model.Notice("Автовосстановление VPN: " + _foundation.Live.Connection.Snapshot.Phase + ".");break;
+                        }
+                        catch (Exception error)
+                        {
+                            Model.ReportOperationError(error);
+                            if (attempt == 0) { Model.Notice("Автовосстановление VPN: повтор после подготовки сети.");await Task.Delay(2000, token); }
+                        }
+                    }
+                }
                 else Model.Notice("Для автоматического восстановления TUN установите службу SOL Agent.");
             }
         }
+        catch (OperationCanceledException) when (_exiting) { }
         catch (Exception error) { Model.ReportOperationError(error); }
     }
 }

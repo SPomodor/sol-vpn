@@ -19,6 +19,7 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, NavigationViewItem> _items = [];
     private readonly bool _preview;
     private bool _exiting;
+    private readonly CancellationTokenSource _startupRestoreStop = new();
     private TrayIcon? _tray;
     private string _currentPage = "";
     private string _serversTab = "Серверы", _dpiTab = "Стратегии", _domainsTab = "GEOSITE / GEOIP";
@@ -107,6 +108,7 @@ public sealed partial class MainWindow : Window
             if (e.InvokedItemContainer.Tag is string key) Model.Page = key;
         };
         Model.PropertyChanged += ModelChanged;
+        Closed += (_, _) => { _exiting = true;_startupRestoreStop.Cancel();_startupRestoreStop.Dispose(); };
         Model.AutoReviewRequested += ShowAutoReview;
         // The shared connection method has a synchronous confirmation hook. Prompt
         // before executing it, then grant approval only for that one invocation.
@@ -137,6 +139,8 @@ public sealed partial class MainWindow : Window
             {
                 try
                 {
+                    if (_foundation.Live?.UsesAgent == true && Sol.Infrastructure.Agent.AgentInstallation.PackageNeedsUpdate(AppContext.BaseDirectory))
+                        Model.Notice("Доступна новая сборка службы SOL Agent. Обновите службу в настройках: исправления ядра применяются только после обновления агента.");
                     if (_foundation.Model.CanSave && _foundation.Model.IsFirstRun)
                     {
                         var alreadyEnabled = _interfaceStartup.Enabled;
@@ -209,6 +213,7 @@ public sealed partial class MainWindow : Window
     {
         if (_exiting) return;
         _exiting = true;
+        _startupRestoreStop.Cancel();
         try { await Model.ShutdownAsync(); }
         catch (Exception e) { App.WriteError(e); }
         finally { _tray?.Dispose();Close();Application.Current.Exit(); }
