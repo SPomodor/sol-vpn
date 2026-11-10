@@ -147,6 +147,32 @@ public sealed class ConnectionTests
         Assert.True(journal.Load().Value.Active is not null);
     }
     [Fact]
+    public void StoppedAgentReleasesEvenAnAlreadyAdoptedLeaseBeforeStartupConnect()
+    {
+        var proxy = new Proxy { State = new(1, "", "", "") };var original = proxy.State;var journal = new Journal();
+        var previous = Coordinator(proxy, journal);previous.Acquire(17890, true);
+        var current = Coordinator(proxy, journal);
+        Assert.True(current.PrepareForAgentSession(true, 17890));Assert.True(current.OwnsLease);
+        Assert.False(current.PrepareForAgentSession(false, 17890));
+        Assert.Equal(original, proxy.State);Assert.False(current.HasRecovery);
+        current.Acquire(17890, false);Assert.True(current.OwnsCurrentSettings);
+    }
+
+    [Fact]
+    public void LateAgentAttachmentAdoptsWithoutRewritingWindowsAndDoesNotClaimAnotherPort()
+    {
+        var proxy = new Proxy();var journal = new Journal();var previous = Coordinator(proxy, journal);
+        previous.Acquire(17890, true);var writes = proxy.Writes;
+        var current = Coordinator(proxy, journal);
+        Assert.True(current.PrepareForAgentSession(true, 17890));Assert.Equal(writes, proxy.Writes);
+        Assert.False(current.PrepareForAgentSession(true, 17889));
+        var foreign = new SystemProxyState(3, "127.0.0.1:7777", "", "");proxy.State = foreign;
+        Assert.False(current.PrepareForAgentSession(true, 17890));
+        current.PrepareForAgentSession(false, 17890);Assert.Equal(foreign, proxy.State);
+        Assert.Throws<InvalidOperationException>(() => current.Acquire(17890, false));
+    }
+
+    [Fact]
     public void ReattachingSurvivingAgentAdoptsOnlyDeadOwnersJournalWithoutChangingWindows()
     {
         var proxy = new Proxy();var original = proxy.State;var journal = new Journal();

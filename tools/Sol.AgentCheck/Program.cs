@@ -21,6 +21,13 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 var token = deadline.Token;
 var client = new AgentClient();
 var status = await client.CallAsync<AgentStatus>(AgentOperation.Status, token: token);
+if (args.Contains("--inspect-proxy-state"))
+{
+    var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");
+    var lease = new Sol.Infrastructure.Windows.ProtectedProxyJournal(directory).Load().Value.Active;
+    var current = new WinInetProxySettings().Read();
+    Console.WriteLine($"Read-only proxy: flags={current.Flags}; journal={lease is not null}; matchesApplied={current == lease?.Applied}; matchesOriginal={current == lease?.Original}; originalFlags={lease?.Original.Flags}; agentPortMatches={lease?.Applied.Server == "127.0.0.1:" + status.MixedPort}");
+}
 if (args.Contains("--inspect-tun")) Console.WriteLine("Read-only SOL-TUN adapter/routes readiness: " + TunReadiness.IsReady());
 if (args.Contains("--connect-local"))
 {

@@ -30,13 +30,22 @@ public sealed class SystemProxyCoordinator(ISystemProxySettings settings, IProxy
     public bool OwnsCurrentSettings => store.Load().Value.Active is { } lease && lease.Owner.Token == owner.Token && settings.Read() == lease.Applied;
     public SystemProxyState CurrentSettings => settings.Read();
     public SystemProxyState? OriginalSettings => store.Load().Value.Active is { } lease && lease.Owner.Token == owner.Token ? lease.Original : null;
+    public bool PrepareForAgentSession(bool running, int port)
+    {
+        if (running) return AdoptOrphanedLease(port);
+        // A stopped session cannot retain a usable user-side lease, even if this UI adopted it earlier.
+        if (HasRecovery) Restore();
+        return false;
+    }
     public bool AdoptOrphanedLease(int port)
     {
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         var journal = store.Load();
         if (journal.Value.Active is not { } previous) return false;
-        if (previous.Owner.Token == owner.Token) return settings.Read() == previous.Applied;
-        if (isAlive(previous.Owner) || previous.Applied != new SystemProxyState(3, $"127.0.0.1:{port}", "<local>;localhost;127.*;[::1]", "") || settings.Read() != previous.Applied) return false;
+        var expected = new SystemProxyState(3, $"127.0.0.1:{port}", "<local>;localhost;127.*;[::1]", "");
+        if (previous.Applied != expected || settings.Read() != previous.Applied) return false;
+        if (previous.Owner.Token == owner.Token) return true;
+        if (isAlive(previous.Owner)) return false;
         // A surviving agent still owns the working listener. Reattach its user-side journal without any OS mutation.
         store.Save(new(previous with { Owner = owner }), journal.Revision);
         return true;
