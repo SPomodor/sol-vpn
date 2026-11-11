@@ -63,7 +63,6 @@ public sealed partial class RulesListView
     }
     private void ModelRowsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
-        _closeEditor?.Invoke();
         EndRuleDrag();
         if (_syncQueued || _disposed) return;
         _syncQueued = true;DispatcherQueue.TryEnqueue(() => { _syncQueued = false;if (!_disposed) SyncModelRows(); });
@@ -72,6 +71,7 @@ public sealed partial class RulesListView
     {
         var rows = Model.Rows.Cast<RuleRow>().ToArray();
         if (_displayRows.SequenceEqual(rows)) return;
+        _closeEditor?.Invoke();
         if (_displayRows.Select(r => r.Id).SequenceEqual(rows.Select(r => r.Id)))
         { for (var i = 0; i < rows.Length; i++) if (!ReferenceEquals(_displayRows[i], rows[i])) _displayRows[i] = rows[i]; }
         else _displayRows.ReplaceAll(rows);

@@ -272,6 +272,7 @@ public sealed partial class ShellViewModel
             if (rule.Action == RouteAction.Group && rule.TargetId is { } target) _zapretRuleTargets.Add(target);
             else if (rule.Action is RouteAction.Proxy or RouteAction.Auto) _defaultTargetUsesZapret = true;
         }
+        var previousRows = Rules.ToDictionary(row => row.Id);
         Rules.ReplaceAll(_ruleBook.State.Rules.Where(r => r.SubscriptionId == SelectedSubscriptionId).Select(rule => new Sol.Presentation.Rules.RuleRow
         {
             Id = rule.Id, Name = RuleDisplayValue(rule), MatchSummary = rule.Kind + ", " + RuleDisplayValue(rule) + (rule.SubscriptionId is { } source ? " · Подписка: " + (_catalog?.State.Subscriptions.FirstOrDefault(s => s.Id == source)?.Name ?? source) : ""),
@@ -283,7 +284,10 @@ public sealed partial class ShellViewModel
             Toggle = new Command(_ => SafeRuleChange(() => _ruleBook.Toggle(rule.Id))),
             Delete = new Command(_ => SafeRuleChange(() => _ruleBook.Delete(rule.Id))),
             MoveUp = new Command(_ => MoveCoreRule(rule.Id, -1)), MoveDown = new Command(_ => MoveCoreRule(rule.Id, 1))
-        }));
+        }).Select(row => previousRows.TryGetValue(row.Id, out var previous) &&
+            previous.Name == row.Name && previous.MatchSummary == row.MatchSummary && previous.Direction == row.Direction &&
+            previous.Badge == row.Badge && previous.Enabled == row.Enabled && previous.UseZapret == row.UseZapret &&
+            previous.TemporarilyDisabled == row.TemporarilyDisabled ? previous : row));
         DomainSets.ReplaceAll(_ruleBook.State.DomainSets.Select(set => new CustomDomainSet(set.Name, set.Domains)));
         Changed(null);
     }

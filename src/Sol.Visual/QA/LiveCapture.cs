@@ -220,6 +220,9 @@ public sealed partial class MainWindow
                 ?? throw new InvalidOperationException("Rule did not expand into an inline editor.");
         }
         var editor = await Open();
+        Model.Notice("QA: фоновое сообщение во время редактирования правила");
+        await Task.Delay(100);
+        if (!editor.IsLoaded) throw new InvalidOperationException("Background notification closed the inline rule editor.");
         var value = Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.AutoSuggestBox>(editor, _ => true)!;value.Text = "discarded.example";
         await Invoke(Shared.UiElements.FindVisual<Microsoft.UI.Xaml.Controls.Button>(editor, button => button.Content?.ToString() == "Отмена")!);
         if (Model.RulesRevision != revision || Model.Rules.Single(r => r.Id == original.Id).Name != original.Name) throw new InvalidOperationException("Cancel wrote an inline draft.");

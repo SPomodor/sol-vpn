@@ -42,6 +42,7 @@ public sealed class ListCollectionView : ObservableCollection<object>, ICollecti
             }
             return 0;
         })).ToList();
+        if (Items.SequenceEqual(items, ReferenceEqualityComparer.Instance)) return;
         Items.Clear();foreach (var item in items) Items.Add(item);
         OnPropertyChanged(new(nameof(Count)));OnPropertyChanged(new("Item[]"));
         OnCollectionChanged(new(NotifyCollectionChangedAction.Reset));
