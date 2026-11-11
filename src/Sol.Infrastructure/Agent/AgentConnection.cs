@@ -46,16 +46,26 @@ public sealed class AgentConnection : IConnectionService
         try
         {
             EnsureProxyOwnership();
-            if (_session.State.Connection.Phase == ConnectionPhase.Connected && _session.State.Capture == CaptureMode.SystemProxy)
-                owned = _ownsProxy = _proxy.PrepareForAgentSession(true, _session.State.MixedPort);
-            else if (operation == AgentOperation.Connect && _session.State.Connection.Phase == ConnectionPhase.Disconnected)
-                owned = _ownsProxy = _proxy.PrepareForAgentSession(false, _session.State.MixedPort);
+            await _session.RefreshAsync(token).ConfigureAwait(false);
+            var state = _session.State;
+            if (state.Connection.Phase == ConnectionPhase.Connected && state.Capture == CaptureMode.SystemProxy)
+                owned = _ownsProxy = _proxy.PrepareForAgentSession(true, state.MixedPort);
+            else if (state.Connection.Phase is ConnectionPhase.Disconnected or ConnectionPhase.Faulted)
+            {
+                owned = _ownsProxy = _proxy.PrepareForAgentSession(false, state.MixedPort);
+                if (operation == AgentOperation.Switch) operation = AgentOperation.Connect;
+            }
             var prefs = _preferences();
             var baseline = _proxy.CurrentSettings;
             if (request.Capture == CaptureMode.SystemProxy && owned && (!_proxy.OwnsCurrentSettings || baseline.Server != $"127.0.0.1:{prefs.MixedPort}"))
                 throw new InvalidOperationException("Системный прокси или порт изменился. Отключитесь и подключитесь снова с подтверждением замены.");
-            if (request.Capture == CaptureMode.SystemProxy && !owned && (_proxy.HasRecovery || baseline.IsConfigured && !allowReplace))
-                throw new InvalidOperationException("Прокси занят или требует восстановления. Подтвердите замену при подключении.");
+            if (request.Capture == CaptureMode.SystemProxy && !owned)
+            {
+                if (_proxy.HasRecovery)
+                    throw new InvalidOperationException($"Запись SOL о системном прокси не совпадает с настройками Windows или портом агента. Состояние агента: {state.Connection.Phase}. Проверьте восстановление сети в диагностике.");
+                if (baseline.IsConfigured && !allowReplace)
+                    throw new InvalidOperationException($"В Windows включён прокси или PAC без записи SOL (флаги: {baseline.Flags}). Для замены подключитесь вручную и подтвердите её.");
+            }
             var applied = false;
             try
             {
