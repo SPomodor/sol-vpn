@@ -3,10 +3,18 @@ using Sol.Infrastructure.Agent;
 namespace Sol.Foundation.Tests;
 public sealed class AgentServiceStateTests
 {
+    [Fact]
+    public void ConfigurationReadFailurePreservesExistingRunningService()
+    {
+        var state = AgentInstallation.ReadState(() => System.ServiceProcess.ServiceControllerStatus.Running,
+            () => throw new Win32Exception(2));
+        Assert.True(state.Installed);
+        Assert.True(state.Running);
+        Assert.NotNull(state.Error);
+    }
     [Theory]
     [InlineData(5)]
     [InlineData(2)]
-    [InlineData(1060)]
     [InlineData(1072)]
     public void WindowsServiceQueryFailureBecomesDiagnosticState(int code)
     {
@@ -21,7 +29,7 @@ public sealed class AgentServiceStateTests
     }
     [Fact] public void MissingServiceIsDistinctFromUnreadableService()
     {
-        var state = AgentInstallation.ReadState(() => new AgentServiceState(false, false, false));
+        var state = AgentInstallation.ReadState(() => throw new Win32Exception(1060));
         Assert.False(state.Installed);Assert.Null(state.Error);
     }
 }

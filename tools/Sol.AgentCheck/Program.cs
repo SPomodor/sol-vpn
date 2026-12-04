@@ -21,6 +21,8 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 var token = deadline.Token;
 var client = new AgentClient();
 var status = await client.CallAsync<AgentStatus>(AgentOperation.Status, token: token);
+if (args.Contains("--inspect-service-state"))
+    Console.WriteLine("Read-only SCM configuration: " + AgentInstallation.ReadState());
 if (args.Contains("--inspect-proxy-state"))
 {
     var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SOL", "state");

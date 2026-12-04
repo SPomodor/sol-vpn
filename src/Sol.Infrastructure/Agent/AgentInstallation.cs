@@ -27,19 +27,55 @@ public static class AgentInstallation
     public static AgentServiceState ReadState() => ReadState(() =>
     {
         using var service = new ServiceController(AgentProtocol.ServiceName);
-        try { var status = service.Status;return new(true, status == ServiceControllerStatus.Running, service.StartType == ServiceStartMode.Automatic); }
-        catch (InvalidOperationException error) when (error.InnerException is Win32Exception { NativeErrorCode: 1060 }) { return new(false, false, false); }
+        return ReadState(() => service.Status, ReadAutomaticStart);
     });
+    internal static AgentServiceState ReadState(Func<ServiceControllerStatus> status, Func<bool> automatic)
+    {
+        var running = status() == ServiceControllerStatus.Running;
+        try { return new(true, running, automatic()); }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            var failure = ReadState(() => throw error);
+            return failure with { Installed = true, Running = running };
+        }
+    }
     internal static AgentServiceState ReadState(Func<AgentServiceState> query)
     {
         try { return query(); }
         catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             var native = error as Win32Exception ?? error.InnerException as Win32Exception;
+            if (native?.NativeErrorCode == 1060) return new(false, false, false);
             return new(false, false, false, "Не удалось прочитать состояние службы SOL" + (native is null ? "" : $" (Windows {native.NativeErrorCode})") + ". " + error.Message);
         }
     }
     public static bool AutomaticStart => ReadState().Automatic;
+    private static bool ReadAutomaticStart()
+    {
+        var manager = OpenSCManager(null, null, 1);
+        if (manager == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            var service = OpenService(manager, AgentProtocol.ServiceName, 1); // SERVICE_QUERY_CONFIG
+            if (service == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                QueryServiceConfig(service, 0, 0, out var needed);
+                var error = Marshal.GetLastWin32Error();
+                if (error != 122) throw new Win32Exception(error);
+                if (needed is < 12 or > 8192) throw new InvalidDataException("Некорректный размер конфигурации службы.");
+                var buffer = Marshal.AllocHGlobal(needed);
+                try
+                {
+                    if (!QueryServiceConfig(service, buffer, needed, out _)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                    return Marshal.ReadInt32(buffer, 4) == 2;
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
     public static bool Running => ReadState().Running;
     public static async Task<bool> ConfigureStartupAsync(bool automatic)
     {
@@ -120,6 +156,8 @@ public static class AgentInstallation
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct ServiceStatus { public uint Type, State, Controls, Win32Exit, ServiceExit, CheckPoint, WaitHint, ProcessId, Flags; }
+    [DllImport("advapi32.dll", EntryPoint = "QueryServiceConfigW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool QueryServiceConfig(nint service, nint config, int size, out int needed);
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool QueryServiceStatusEx(nint service, int level, out ServiceStatus status, int size, out int needed);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint OpenSCManager(string? machine, string? database, uint access);

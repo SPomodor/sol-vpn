@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
@@ -42,7 +43,25 @@ internal static class Installer
             if (state.Error is null) startup = state.Automatic ? "auto" : "demand";
             else Console.Error.WriteLine(state.Error + " Повторная установка восстановит автоматический запуск службы.");
         }
-        Sc(ServiceExists() ? "config" : "create", AgentProtocol.ServiceName, "binPath=", binary, "start=", startup, "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
+        var exists = ServiceExists();
+        try
+        {
+            Sc(exists ? "config" : "create", AgentProtocol.ServiceName, "binPath=", binary, "start=", startup, "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
+        }
+        catch (Win32Exception error) when (exists && error.NativeErrorCode == 2)
+        {
+            // SCM can retain a stopped service whose registry configuration was removed.
+            // The owner check and Stop above must succeed before repairing this registration.
+            Sc("delete", AgentProtocol.ServiceName);
+            var deadline = Stopwatch.StartNew();
+            while (ServiceExists())
+            {
+                if (deadline.Elapsed > TimeSpan.FromSeconds(15))
+                    throw new InvalidOperationException("Windows ожидает удаления повреждённой службы SOL. Закройте оснастку служб и повторите установку.", error);
+                Thread.Sleep(100);
+            }
+            Sc("create", AgentProtocol.ServiceName, "binPath=", binary, "start=", startup, "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
+        }
         Sc("description", AgentProtocol.ServiceName, "Сетевые движки SOL: mihomo и zapret2. Управление доступно только владельцу установки.");
         Sc("failure", AgentProtocol.ServiceName, "reset=", "86400", "actions=", "restart/5000/restart/15000/restart/60000");
         Sc("failureflag", AgentProtocol.ServiceName, "1");
@@ -74,7 +93,7 @@ internal static class Installer
         using var process = Process.Start(info)!;
         var output = process.StandardOutput.ReadToEndAsync();var errors = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(30000)) { process.Kill(true);throw new System.TimeoutException("Диспетчер служб не ответил."); }
-        if (process.ExitCode != 0) throw new InvalidOperationException("SCM: " + output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult());
+        if (process.ExitCode != 0) throw new Win32Exception(process.ExitCode, "SCM: " + output.GetAwaiter().GetResult() + errors.GetAwaiter().GetResult());
     }
     private static void SecureDirectory(string path)
     {
