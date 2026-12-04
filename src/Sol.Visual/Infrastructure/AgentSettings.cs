@@ -49,11 +49,13 @@ public sealed partial class MainWindow
         var statusMessage = Live(() => _serviceSettingsMessage, "Caption");statusMessage.FontSize = 12;
         Watch(() =>
         {
-            var installed = AgentInstallation.IsInstalled;var running = installed && AgentInstallation.Running;
-            statusLabel.Text = running ? "Работает" : installed ? "Остановлена" : "Не установлена";
+            var serviceState = AgentInstallation.ReadState();var installed = serviceState.Installed;var running = serviceState.Running;
+            statusLabel.Text = serviceState.Error != null ? "Нет доступа к состоянию" : running ? "Работает" : installed ? "Остановлена" : "Не установлена";
+            ToolTipService.SetToolTip(statusLabel, serviceState.Error ?? AgentInstallation.Status);
             statusDot.Style = Style(running ? "ServiceRunningDot" : "ServiceIdleDot");
-            modeLabel.Text = installed ? AgentInstallation.AutomaticStart ? "· Авто" : "· Вручную" : "";
-            statusMessage.Visibility = _serviceSettingsMessage.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            modeLabel.Text = installed ? serviceState.Automatic ? "· Авто" : "· Вручную" : "";
+            statusMessage.Text = _serviceSettingsMessage.Length > 0 ? _serviceSettingsMessage : serviceState.Error ?? "";
+            statusMessage.Visibility = statusMessage.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
         var autoAgent = SettingsToggle("Запускать службу с Windows", () => _pendingAgentStartup ?? (!Model.IsDemo && AgentInstallation.AutomaticStart), async value =>
         {

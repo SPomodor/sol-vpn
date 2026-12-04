@@ -36,7 +36,12 @@ internal static class Installer
         SecureDirectory(target);
         var binary = "\"" + AgentInstallation.Executable + "\"";
         var startup = "auto";
-        if (ServiceExists()) { using var existing = new ServiceController(AgentProtocol.ServiceName);startup = existing.StartType == ServiceStartMode.Automatic ? "auto" : "demand"; }
+        if (ServiceExists())
+        {
+            var state = AgentInstallation.ReadState();
+            if (state.Error is null) startup = state.Automatic ? "auto" : "demand";
+            else Console.Error.WriteLine(state.Error + " Повторная установка восстановит автоматический запуск службы.");
+        }
         Sc(ServiceExists() ? "config" : "create", AgentProtocol.ServiceName, "binPath=", binary, "start=", startup, "obj=", "LocalSystem", "DisplayName=", "SOL Agent");
         Sc("description", AgentProtocol.ServiceName, "Сетевые движки SOL: mihomo и zapret2. Управление доступно только владельцу установки.");
         Sc("failure", AgentProtocol.ServiceName, "reset=", "86400", "actions=", "restart/5000/restart/15000/restart/60000");

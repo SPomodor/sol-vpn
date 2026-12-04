@@ -15,6 +15,10 @@ public sealed partial class MainWindow
             if (Model.IsDemo || _foundation.Live is null || _foundation.StartupError is not null)
                 throw new InvalidOperationException("Live services were not initialized.");
             if (Model.Profiles.Count != 0) throw new InvalidOperationException("Live QA did not start with an isolated empty catalog.");
+            if (Environment.GetCommandLineArgs().Contains("--check-settings-only"))
+            {
+                await VerifyUnifiedSettingsAsync(directory);File.WriteAllText(report, "PASS: isolated settings interactions, persistence and responsive layout; no engines or service installation started.");return;
+            }
             await VerifyDefaultDomainTabsAsync(directory);
             if (Environment.GetCommandLineArgs().Contains("--check-subscription-import"))
             {

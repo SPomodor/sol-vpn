@@ -117,7 +117,18 @@ public sealed partial class MainWindow : Window
         // The shared connection method has a synchronous confirmation hook. Prompt
         // before executing it, then grant approval only for that one invocation.
         Closed += (_, _) => { _rulesYamlWindow?.ForceClose();foreach (var cleanup in _pageCleanup) cleanup();_pageCleanup.Clear();_tray?.Dispose();Model.PropertyChanged -= ModelChanged;Model.AutoReviewRequested -= ShowAutoReview;Model.Dispose();_foundation.Dispose(); };
-        if (!preview) _tray = new TrayIcon(this, () => DispatcherQueue.TryEnqueue(ShowWindow), () => DispatcherQueue.TryEnqueue(async () => await ExitAsync()), () => [Model.VpnStateTitle, Model.ZapretRunLabel, Model.TelegramProxyRunning ? "Telegram: включён" : "Telegram: выключен"]);
+        if (!preview)
+        {
+            try
+            {
+                _tray = new TrayIcon(this, () => DispatcherQueue.TryEnqueue(ShowWindow), () => DispatcherQueue.TryEnqueue(async () => await ExitAsync()), () => [Model.VpnStateTitle, Model.ZapretRunLabel, Model.TelegramProxyRunning ? "Telegram: включён" : "Telegram: выключен"]);
+            }
+            catch (InvalidOperationException error)
+            {
+                App.WriteError(error);
+                Model.Notice("Системный трей недоступен. SOL открыт в окне. " + error.Message);
+            }
+        }
         AppWindow.Closing += (_, args) =>
         {
             if (_exiting || _tray == null) return;

@@ -6,6 +6,8 @@ using System.Security.Principal;
 
 namespace Sol.Infrastructure.Agent;
 
+public sealed record AgentServiceState(bool Installed, bool Running, bool Automatic, string? Error = null);
+
 public static class AgentInstallation
 {
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SOL", "Agent");
@@ -22,14 +24,23 @@ public static class AgentInstallation
         }
         return false;
     }
-    public static bool AutomaticStart
+    public static AgentServiceState ReadState() => ReadState(() =>
     {
-        get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.StartType == ServiceStartMode.Automatic; }
-    }
-    public static bool Running
+        using var service = new ServiceController(AgentProtocol.ServiceName);
+        try { var status = service.Status;return new(true, status == ServiceControllerStatus.Running, service.StartType == ServiceStartMode.Automatic); }
+        catch (InvalidOperationException error) when (error.InnerException is Win32Exception { NativeErrorCode: 1060 }) { return new(false, false, false); }
+    });
+    internal static AgentServiceState ReadState(Func<AgentServiceState> query)
     {
-        get { if (!IsInstalled) return false;using var service = new ServiceController(AgentProtocol.ServiceName);return service.Status == ServiceControllerStatus.Running; }
+        try { return query(); }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception or UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            var native = error as Win32Exception ?? error.InnerException as Win32Exception;
+            return new(false, false, false, "Не удалось прочитать состояние службы SOL" + (native is null ? "" : $" (Windows {native.NativeErrorCode})") + ". " + error.Message);
+        }
     }
+    public static bool AutomaticStart => ReadState().Automatic;
+    public static bool Running => ReadState().Running;
     public static async Task<bool> ConfigureStartupAsync(bool automatic)
     {
         if (!await ManageAsync("config", AgentProtocol.ServiceName, "start=", automatic ? "auto" : "demand").ConfigureAwait(false)) return false;
@@ -64,22 +75,15 @@ public static class AgentInstallation
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223) { return false; }
     }
-    public static bool IsInstalled
-    {
-        get
-        {
-            if (!File.Exists(Executable)) return false;
-            try { using var service = new ServiceController(AgentProtocol.ServiceName);_ = service.Status;return true; }
-            catch (InvalidOperationException) { return false; }
-        }
-    }
+    public static bool IsInstalled => ReadState().Installed;
     public static string Status
     {
         get
         {
-            if (!IsInstalled) return "Не установлена";
-            try { using var service = new ServiceController(AgentProtocol.ServiceName);return (service.Status == ServiceControllerStatus.Running ? "Работает" : "Остановлена") + (service.StartType == ServiceStartMode.Automatic ? " · автоматически" : " · вручную") + " · SYSTEM"; }
-            catch (InvalidOperationException) { return "Регистрация службы не завершена"; }
+            var state = ReadState();
+            if (state.Error != null) return state.Error;
+            if (!state.Installed) return "Не установлена";
+            return (state.Running ? "Работает" : "Остановлена") + (state.Automatic ? " · автоматически" : " · вручную") + " · SYSTEM";
         }
     }
     internal static void VerifyServer(uint pid)
